@@ -1,0 +1,1201 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>RepoPulse 專案追蹤儀表板</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+tailwind.config = { darkMode: 'class', theme: { extend: {
+  fontFamily: { sans: ['Inter','Noto Sans TC','sans-serif'], mono: ['JetBrains Mono','monospace'] },
+  colors: { brand: {50:'#eef2ff',100:'#e0e7ff',400:'#818cf8',500:'#6366f1',600:'#4f46e5',700:'#4338ca'} }
+}}};
+</script>
+<style>
+::-webkit-scrollbar{width:7px;height:7px}::-webkit-scrollbar-thumb{background:rgba(148,163,184,.35);border-radius:9999px}
+@keyframes pulseDot{0%,100%{opacity:1}50%{opacity:.45}}.animate-pulse-dot{animation:pulseDot 2s infinite}
+@keyframes slideInRight{from{transform:translateX(100%);opacity:.6}to{transform:none;opacity:1}}.drawer-enter{animation:slideInRight .22s ease-out}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:1rem}
+.dark .card{background:#0f172a;border-color:#1e293b}
+.btn{padding:.45rem .8rem;border-radius:.6rem;font-size:.8rem;font-weight:600;border:1px solid #cbd5e1;background:#fff;color:#334155;cursor:pointer}
+.dark .btn{background:#1e293b;border-color:#334155;color:#e2e8f0}
+.btn-primary{background:#4f46e5!important;color:#fff!important;border-color:#4f46e5!important}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.input{padding:.5rem .75rem;border-radius:.6rem;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:.85rem}
+.dark .input{background:#1e293b;border-color:#334155;color:#f1f5f9}
+.badge{display:inline-flex;align-items:center;gap:.25rem;padding:.1rem .5rem;border-radius:9999px;font-size:11px;font-weight:600;border:1px solid}
+.src-live{color:#059669;border-color:#a7f3d0;background:#ecfdf5}.dark .src-live{background:#022c22}
+.src-cache{color:#d97706;border-color:#fde68a;background:#fffbeb}.dark .src-cache{background:#2a1a02}
+.src-demo{color:#7c3aed;border-color:#ddd6fe;background:#f5f3ff}.dark .src-demo{background:#1e1033}
+.src-unknown{color:#64748b;border-color:#cbd5e1;background:#f8fafc}.dark .src-unknown{background:#1e293b}
+.tabbtn{padding:.5rem .9rem;border-radius:.6rem;font-size:.85rem;font-weight:600;color:#64748b;cursor:pointer;white-space:nowrap}
+.tabbtn.active{background:#4f46e5;color:#fff}
+.skeleton{animation:pulseDot 1.2s infinite;background:#e2e8f0;border-radius:.5rem}.dark .skeleton{background:#1e293b}
+table.cmp{width:100%;border-collapse:collapse;font-size:.82rem}
+table.cmp th,table.cmp td{padding:.5rem .6rem;border-bottom:1px solid #e2e8f0;text-align:left;vertical-align:top}
+.dark table.cmp th,.dark table.cmp td{border-color:#1e293b}
+</style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased min-h-screen">
+<header class="sticky top-0 z-30 border-b border-slate-200 dark:border-slate-800 bg-white/85 dark:bg-slate-900/85 backdrop-blur-md">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center gap-3">
+    <div class="flex items-center gap-3 min-w-0">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center text-white font-bold shrink-0">R</div>
+      <div>
+        <h1 class="text-base sm:text-lg font-bold tracking-tight">RepoPulse 專案追蹤</h1>
+        <p class="text-[11px] text-slate-500" id="syncStatusLine">尚未同步</p>
+      </div>
+    </div>
+    <div class="flex items-center gap-2 ml-auto flex-wrap">
+      <span id="rateLimitBadge" class="badge src-unknown" title="GitHub API 額度">API 額度：未知</span>
+      <button id="apiToggleBtn" class="btn" aria-pressed="true">即時 API：開啟</button>
+      <button id="syncAllBtn" class="btn btn-primary">立即同步</button>
+      <button id="themeBtn" class="btn" aria-label="切換深淺色">深/淺色</button>
+    </div>
+  </div>
+  <nav class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-3 flex gap-1 overflow-x-auto" role="tablist" aria-label="主要功能">
+    <button class="tabbtn active" data-tab="overview" role="tab">總覽</button>
+    <button class="tabbtn" data-tab="trends" role="tab">趨勢分析</button>
+    <button class="tabbtn" data-tab="compare" role="tab">多專案比較</button>
+    <button class="tabbtn" data-tab="explore" role="tab">探索</button>
+    <button class="tabbtn" data-tab="notify" role="tab">通知 <span id="notifyCount" class="badge src-cache hidden">0</span></button>
+    <button class="tabbtn" data-tab="settings" role="tab">工作區 / 設定</button>
+  </nav>
+</header>
+
+<main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 space-y-5">
+  <div id="banner"></div>
+
+  <!-- 總覽 -->
+  <section id="tab-overview" class="space-y-5">
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3" id="statCards"></div>
+    <div class="card p-4 space-y-3">
+      <form id="addForm" class="flex flex-col sm:flex-row gap-2">
+        <input id="repoInput" class="input flex-1 font-mono" placeholder="owner/repo 或 GitHub URL，例如 facebook/react" aria-label="新增追蹤專案" />
+        <button class="btn btn-primary" type="submit">新增追蹤</button>
+        <button class="btn" type="button" id="loadDemoBtn">載入示範資料</button>
+      </form>
+      <div class="flex flex-wrap gap-2 items-center">
+        <input id="searchInput" class="input flex-1 min-w-[140px]" placeholder="搜尋專案…" aria-label="搜尋" />
+        <select id="languageFilter" class="input" aria-label="語言篩選"><option value="">全部語言</option></select>
+        <select id="workspaceFilter" class="input" aria-label="工作區篩選"><option value="">全部工作區</option></select>
+        <select id="tagFilter" class="input" aria-label="標籤篩選"><option value="">全部標籤</option></select>
+        <select id="sortSelect" class="input" aria-label="排序">
+          <option value="pinned">置頂優先</option><option value="stars">Stars 高→低</option>
+          <option value="growth">7 日成長率</option><option value="pushed">最近 push</option>
+          <option value="name">名稱</option>
+        </select>
+        <label class="text-xs flex items-center gap-1"><input type="checkbox" id="favOnly" /> 只看收藏</label>
+        <span id="filteredCount" class="text-xs font-mono text-slate-500"></span>
+      </div>
+      <div id="quickAdd" class="flex flex-wrap gap-1.5 text-xs"></div>
+    </div>
+    <div id="repoGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+    <div id="emptyState" class="hidden card p-10 text-center space-y-2">
+      <p class="font-semibold">追蹤清單是空的</p>
+      <p class="text-sm text-slate-500">新增 owner/repo 開始追蹤，或載入示範資料（會明確標示為示範，不與真實資料混合）。</p>
+    </div>
+    <div class="card p-4">
+      <h2 class="font-bold mb-1">真實事件時間軸</h2>
+      <p class="text-[11px] text-slate-500 mb-3">來源：GitHub 公開 Events API（僅最近公開事件，不保證完整或即時）。</p>
+      <div id="activityFeed" class="space-y-2 max-h-[520px] overflow-y-auto pr-1"></div>
+    </div>
+  </section>
+
+  <!-- 趨勢 -->
+  <section id="tab-trends" class="hidden space-y-4">
+    <div class="card p-4 space-y-3">
+      <div class="flex flex-wrap gap-2 items-center">
+        <h2 class="font-bold mr-2">歷史趨勢（真實同步快照）</h2>
+        <select id="trendRange" class="input" aria-label="時間區間">
+          <option value="7">7 天</option><option value="30" selected>30 天</option>
+          <option value="90">90 天</option><option value="365">1 年</option>
+        </select>
+        <select id="trendMetric" class="input" aria-label="指標">
+          <option value="stars">Stars</option><option value="forks">Forks</option>
+        </select>
+      </div>
+      <p class="text-xs text-slate-500">快照只在真實同步成功時寫入（同一專案同一天保留最新值）；示範資料不進入歷史。沒有足夠快照時顯示「資料不足」，不填造曲線。</p>
+      <div id="trendChart"></div>
+      <div id="trendTable"></div>
+    </div>
+  </section>
+
+  <!-- 比較 -->
+  <section id="tab-compare" class="hidden space-y-4">
+    <div class="card p-4 space-y-3">
+      <div class="flex flex-wrap gap-2 items-center">
+        <h2 class="font-bold mr-2">多專案比較（勾選 2–5 個）</h2>
+        <button id="exportCompareBtn" class="btn">匯出比較 CSV</button>
+      </div>
+      <div id="comparePicker" class="flex flex-wrap gap-2"></div>
+      <div id="compareResult" class="overflow-x-auto"></div>
+    </div>
+  </section>
+
+  <!-- 探索 -->
+  <section id="tab-explore" class="hidden space-y-4">
+    <div class="card p-4 space-y-3">
+      <h2 class="font-bold">探索熱門新專案（GitHub Search API）</h2>
+      <p class="text-xs text-slate-500">以「建立時間區間內、累計 Stars 排序」查詢，這是累計排行，不是每日成長排行；成長數據需歷史快照才可得。</p>
+      <div class="flex flex-wrap gap-2">
+        <select id="exploreRange" class="input"><option value="1">今日建立</option><option value="7" selected>本週建立</option><option value="30">本月建立</option></select>
+        <input id="exploreTopic" class="input" placeholder="主題/關鍵字，如 llm、robotics" />
+        <input id="exploreLang" class="input" placeholder="語言，如 Python" />
+        <input id="exploreMinStars" class="input w-28" type="number" min="0" value="50" aria-label="最低 Stars" />
+        <button id="exploreBtn" class="btn btn-primary">查詢</button>
+      </div>
+      <div id="exploreResult" class="space-y-2"></div>
+    </div>
+  </section>
+
+  <!-- 通知 -->
+  <section id="tab-notify" class="hidden space-y-4">
+    <div class="card p-4 space-y-3">
+      <div class="flex items-center gap-2 flex-wrap">
+        <h2 class="font-bold mr-2">站內通知中心</h2>
+        <label class="text-xs">Stars 單日淨增門檻 <input id="notifyThreshold" type="number" class="input w-24" value="100" min="1" /></label>
+        <button id="markAllReadBtn" class="btn">全部已讀</button>
+      </div>
+      <p class="text-xs text-slate-500">通知在同步時於站內產生（新 Release、Stars 異常成長、封存）。瀏覽器關閉時不會監控；Email/Telegram/LINE 等外部通道與全天候監控需要後端，尚未連線。</p>
+      <div id="notifyList" class="space-y-2"></div>
+    </div>
+  </section>
+
+  <!-- 設定 -->
+  <section id="tab-settings" class="hidden space-y-4">
+    <div class="card p-4 space-y-3">
+      <h2 class="font-bold">工作區</h2>
+      <form id="workspaceForm" class="flex gap-2 flex-wrap">
+        <input id="workspaceName" class="input" placeholder="新工作區名稱" />
+        <button class="btn btn-primary" type="submit">建立</button>
+      </form>
+      <div id="workspaceList" class="space-y-2"></div>
+      <p class="text-[11px] text-slate-500">刪除工作區不會刪除追蹤專案。</p>
+    </div>
+    <div class="card p-4 space-y-3">
+      <h2 class="font-bold">同步與額度</h2>
+      <label class="text-sm flex items-center gap-2 flex-wrap">自動同步間隔
+        <select id="autoSyncSelect" class="input">
+          <option value="0">關閉</option><option value="15">15 分鐘</option>
+          <option value="30" selected>30 分鐘</option><option value="60">1 小時</option>
+          <option value="360">6 小時</option>
+        </select>
+      </label>
+      <p class="text-xs text-slate-500" id="quotaLine">API 額度：尚未查詢（未登入額度約 60 次/小時，Search API 另計）。本頁不儲存任何 Token。</p>
+      <p class="text-xs text-slate-500">頁面關閉或瀏覽器暫停時自動同步不執行；重新可見時會檢查是否補同步。限流（403/429）時依 Retry-After 退避，不持續請求。</p>
+    </div>
+    <div class="card p-4 space-y-3">
+      <h2 class="font-bold">匯出 / 備份還原</h2>
+      <div class="flex flex-wrap gap-2">
+        <button id="exportCsvBtn" class="btn">匯出追蹤清單 CSV</button>
+        <button id="exportHistoryBtn" class="btn">匯出歷史快照 CSV</button>
+        <button id="exportJsonBtn" class="btn">匯出 JSON 備份</button>
+        <label class="btn cursor-pointer">匯入 JSON 備份<input id="importJsonInput" type="file" accept="application/json" class="hidden" /></label>
+      </div>
+      <p class="text-[11px] text-slate-500">CSV 為 UTF-8 BOM 並做公式注入防護；備份不含任何憑證。匯入前會驗證結構並詢問合併/取代。</p>
+    </div>
+    <div class="card p-4 space-y-3">
+      <h2 class="font-bold">進階功能（需要後端，尚未連線）</h2>
+      <div class="space-y-2 text-sm">
+        <p>🤖 AI Release 摘要 / AI 專案分析（F13–F14）：<span class="badge src-unknown">尚未連線</span>
+          <button class="btn" disabled title="需要後端 LLM 代理，避免把 API Key 放在前端">AI 摘要（停用）</button></p>
+        <p>🔐 GitHub 登入與私人儲存庫（F15）：<span class="badge src-unknown">尚未連線</span>
+          <button class="btn" disabled title="需要後端 OAuth/App 與伺服器端 Token 管理">GitHub 登入（停用）</button></p>
+        <p>☁️ 跨裝置雲端同步與全天候監控（F16）：<span class="badge src-unknown">尚未連線</span>
+          <button class="btn" disabled title="需要雲端資料庫與後端排程">雲端同步（停用）</button></p>
+        <p class="text-xs text-slate-500">以上功能需要後端服務與憑證管理，刻意不以假資料或無作用按鈕充數。</p>
+      </div>
+    </div>
+    <div class="card p-4 space-y-3 border-red-200 dark:border-red-900">
+      <h2 class="font-bold text-red-600">危險區</h2>
+      <button id="resetBtn" class="btn">重設追蹤清單（先確認，可先匯出備份）</button>
+    </div>
+  </section>
+</main>
+
+<!-- 詳情抽屜 -->
+<div id="drawerBackdrop" class="fixed inset-0 z-40 hidden bg-slate-950/60">
+  <aside id="drawerPanel" class="drawer-enter absolute right-0 top-0 h-full w-full sm:w-[520px] bg-white dark:bg-slate-900 shadow-xl flex flex-col" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+    <div class="p-4 border-b border-slate-200 dark:border-slate-800 flex items-start gap-2">
+      <div class="min-w-0 flex-1">
+        <h3 id="drawerTitle" class="font-bold font-mono truncate">owner/repo</h3>
+        <p id="drawerSubtitle" class="text-xs text-slate-500 truncate"></p>
+      </div>
+      <button id="closeDrawerBtn" class="btn" aria-label="關閉詳情">✕</button>
+    </div>
+    <div id="drawerBody" class="flex-1 overflow-y-auto p-4 space-y-4 text-sm"></div>
+    <div class="p-4 border-t border-slate-200 dark:border-slate-800 flex gap-2">
+      <button id="drawerSyncBtn" class="btn">同步此專案</button>
+      <button id="drawerRemoveBtn" class="btn text-red-600">移除追蹤</button>
+      <a id="drawerLink" class="btn ml-auto" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+    </div>
+  </aside>
+</div>
+
+<script>
+'use strict';
+/*LOGIC_START*/
+// ===== 純函式邏輯（可被 node 測試擷取）=====
+function escapeHtml(str) {
+  return String(str == null ? '' : str)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function safeUrl(url) {
+  try {
+    var u = new URL(String(url || ''));
+    return (u.protocol === 'https:' || u.protocol === 'http:') ? u.href : '#';
+  } catch (e) { return '#'; }
+}
+function parseOwnerRepo(input) {
+  var s = String(input || '').trim()
+    .replace(/^https?:\/\/(www\.)?github\.com\//i, '')
+    .replace(/\.git$/i, '').replace(/\/+$/, '');
+  var m = s.match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/);
+  if (!m) return null;
+  return m[1] + '/' + m[2];
+}
+function normalizeKey(fullName) { return String(fullName || '').toLowerCase(); }
+function metric(value, source, status, fetchedAt, error) {
+  return { value: value == null ? null : value, source: source || 'unknown',
+           status: status || (value == null ? 'unavailable' : 'ok'),
+           fetchedAt: fetchedAt || null, error: error || null };
+}
+// BUG-01/02：真實 PR 數拆分 Issues；PR 未知時 Issues 亦未知（不估算）
+function splitIssues(openIssuesCount, openPRs) {
+  if (typeof openIssuesCount !== 'number' || typeof openPRs !== 'number') {
+    return { openIssues: null, openPRs: typeof openPRs === 'number' ? openPRs : null };
+  }
+  return { openIssues: Math.max(0, openIssuesCount - openPRs), openPRs: openPRs };
+}
+function growth(current, baseline) {
+  if (typeof current !== 'number' || typeof baseline !== 'number') {
+    return { delta: null, pct: null };
+  }
+  var delta = current - baseline;
+  return { delta: delta, pct: baseline === 0 ? null : (delta / baseline) * 100 };
+}
+function baselineSnapshot(snapshots, daysAgo, nowMs) {
+  var target = nowMs - daysAgo * 86400000;
+  var best = null;
+  (snapshots || []).forEach(function (s) {
+    var t = Date.parse(s.capturedAt);
+    if (isNaN(t) || t > target) return;
+    if (!best || t > Date.parse(best.capturedAt)) best = s;
+  });
+  return best;
+}
+// BUG-10/F01：快照去重（同專案同日保留最新；mock/demo 不入歷史）
+function dedupeSnapshots(list) {
+  var byKey = {};
+  (list || []).forEach(function (s) {
+    if (!s || s.source !== 'live') return;
+    var day = String(s.capturedAt || '').slice(0, 10);
+    var key = s.repositoryId + '|' + day;
+    if (!byKey[key] || Date.parse(s.capturedAt) > Date.parse(byKey[key].capturedAt)) byKey[key] = s;
+  });
+  return Object.values(byKey).sort(function (a, b) {
+    return Date.parse(a.capturedAt) - Date.parse(b.capturedAt);
+  });
+}
+// BUG-08：以正規化名稱為鍵合併更新，不覆寫使用者欄位、不復活已移除
+function mergeRepoUpdate(existing, incoming) {
+  if (!existing) return incoming;
+  var merged = Object.assign({}, existing, incoming);
+  ['pinned', 'favorite', 'tags', 'workspaceIds'].forEach(function (k) {
+    if (existing[k] !== undefined) merged[k] = existing[k];
+  });
+  return merged;
+}
+function mergeRepoLists(current, updates, removedKeys) {
+  var removed = {};
+  (removedKeys || []).forEach(function (k) { removed[normalizeKey(k)] = true; });
+  var map = {};
+  (current || []).forEach(function (r) { map[normalizeKey(r.fullName)] = r; });
+  (updates || []).forEach(function (u) {
+    var k = normalizeKey(u.fullName);
+    if (removed[k]) return; // 同步期間已移除，不復活
+    map[k] = mergeRepoUpdate(map[k], u);
+  });
+  return Object.values(map).filter(function (r) { return !removed[normalizeKey(r.fullName)]; });
+}
+// F05：CSV 公式注入防護
+function csvCell(v) {
+  var s = v == null ? '' : String(v);
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+  if (/[",\n]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
+  return s;
+}
+function toCsv(rows) {
+  return '\uFEFF' + rows.map(function (r) { return r.map(csvCell).join(','); }).join('\r\n');
+}
+// BUG-11：Release notes 安全顯示（先 escape，再做極簡 Markdown）
+function renderMarkdownSafe(md) {
+  var html = escapeHtml(md || '');
+  html = html.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, function (m, text, url) {
+    return '<a href="' + escapeHtml(safeUrl(url)) + '" target="_blank" rel="noopener noreferrer" class="text-indigo-500 underline">' + text + '</a>';
+  });
+  html = html.replace(/\[([^\]]+)\]\((?!https?:)[^)\s]+\)/g, '$1');
+  html = html.replace(/^#{1,6}\s+(.+)$/gm, '<strong>$1</strong>');
+  html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  html = html.replace(/`([^`]+)`/g, '<code class="font-mono text-xs bg-slate-100 dark:bg-slate-800 px-1 rounded">$1</code>');
+  html = html.replace(/^[-*]\s+(.+)$/gm, '• $1');
+  return html.replace(/\n/g, '<br>');
+}
+// F08：透明健康評分（缺資料重分配權重；覆蓋率 <50% 不評分）
+function healthScore(input) {
+  var weights = { activity: 25, issue: 20, pr: 20, release: 15, growth: 10, docs: 10 };
+  var totalW = 0, got = 0, parts = {};
+  Object.keys(weights).forEach(function (k) {
+    var v = input ? input[k] : null;
+    if (typeof v === 'number' && isFinite(v)) {
+      var clamped = Math.max(0, Math.min(100, v));
+      parts[k] = { score: clamped, weight: weights[k] };
+      totalW += weights[k]; got += clamped * weights[k];
+    } else { parts[k] = { score: null, weight: weights[k] }; }
+  });
+  var coverage = totalW; // 百分比
+  if (coverage < 50) return { score: null, coverage: coverage, parts: parts };
+  return { score: Math.round(got / totalW), coverage: coverage, parts: parts };
+}
+function validateBackup(obj) {
+  if (!obj || typeof obj !== 'object') return '備份格式錯誤';
+  if (obj.schemaVersion !== 1) return '不支援的 schemaVersion';
+  if (!Array.isArray(obj.repos)) return '備份缺少 repos 陣列';
+  for (var i = 0; i < obj.repos.length; i++) {
+    if (!obj.repos[i] || !parseOwnerRepo(obj.repos[i].fullName || '')) return '備份含無效專案名稱';
+  }
+  return null;
+}
+function formatNum(n) {
+  if (typeof n !== 'number' || !isFinite(n)) return '未知';
+  if (Math.abs(n) >= 1000) return (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(/\.0$/, '') + 'k';
+  return String(n);
+}
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { escapeHtml, safeUrl, parseOwnerRepo, normalizeKey, metric, splitIssues,
+    growth, baselineSnapshot, dedupeSnapshots, mergeRepoUpdate, mergeRepoLists,
+    csvCell, toCsv, renderMarkdownSafe, healthScore, validateBackup, formatNum };
+}
+/*LOGIC_END*/
+</script>
+<script>
+'use strict';
+// ===== 狀態與儲存 =====
+const LS = { repos:'repopulse.v1.repos', prefs:'repopulse.v1.prefs', snapshots:'repopulse.v1.snapshots',
+  workspaces:'repopulse.v1.workspaces', notifications:'repopulse.v1.notifications', theme:'repopulse.v1.theme' };
+const state = {
+  repos: [], snapshots: [], workspaces: [], notifications: [],
+  prefs: { search:'', language:'', workspace:'', tag:'', sort:'pinned', favOnly:false,
+           apiEnabled:true, autoSyncMin:30, trendRange:30, trendMetric:'stars', notifyThreshold:100 },
+  compareSet: new Set(), syncing:false, syncSeq:0, removedDuringSync:new Set(),
+  rateLimit:{ remaining:null, limit:null, reset:null }, backoffUntil:0, lastAttemptAt:null,
+  drawerRepo:null, autoTimer:null, lastAutoSyncAt:0,
+};
+const $ = id => document.getElementById(id);
+const nowIso = () => new Date().toISOString();
+function lsGet(key, fallback) {
+  try { const v = localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); }
+  catch(e) { return fallback; }
+}
+function lsSet(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch(e){} }
+function persistAll() {
+  lsSet(LS.repos, state.repos); lsSet(LS.prefs, state.prefs);
+  lsSet(LS.snapshots, state.snapshots); lsSet(LS.workspaces, state.workspaces);
+  lsSet(LS.notifications, state.notifications.slice(0,200));
+}
+function banner(type, msg) {
+  const colors = { info:'border-indigo-300 bg-indigo-50 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-200',
+    warn:'border-amber-300 bg-amber-50 dark:bg-amber-950 text-amber-800 dark:text-amber-200',
+    error:'border-red-300 bg-red-50 dark:bg-red-950 text-red-800 dark:text-red-200',
+    ok:'border-emerald-300 bg-emerald-50 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200' };
+  $('banner').innerHTML = msg ? `<div class="card p-3 text-sm border ${colors[type]||colors.info}">${escapeHtml(msg)}</div>` : '';
+}
+const SRC_LABEL = { live:'即時', cache:'快取', demo:'示範', unknown:'未知' };
+function srcBadge(m) {
+  if (!m) return `<span class="badge src-unknown">未知</span>`;
+  const t = m.fetchedAt ? ' · ' + new Date(m.fetchedAt).toLocaleString('zh-TW') : '';
+  return `<span class="badge src-${m.source}" title="${escapeHtml((m.error||'')+t)}">${SRC_LABEL[m.source]||m.source}</span>`;
+}
+function relTime(iso) {
+  if (!iso) return '未知';
+  const s = (Date.now() - Date.parse(iso)) / 1000;
+  if (isNaN(s)) return '未知';
+  if (s < 60) return '剛剛'; if (s < 3600) return Math.floor(s/60)+' 分鐘前';
+  if (s < 86400) return Math.floor(s/3600)+' 小時前';
+  if (s < 86400*30) return Math.floor(s/86400)+' 天前';
+  return new Date(iso).toLocaleDateString('zh-TW');
+}
+
+// ===== 示範資料（與真實資料分開，永遠標示 demo）=====
+function demoRepos() {
+  const t = nowIso();
+  const mk = (fullName, desc, lang, stars, forks, issues, prs, tag) => ({
+    id:'demo:'+fullName, fullName, description:desc, language:lang,
+    htmlUrl:'https://github.com/'+fullName, license:'MIT', archived:false,
+    pushedAt:t, createdAt:t, pinned:false, favorite:false, tags:['示範'], workspaceIds:[],
+    stars:metric(stars,'demo'), forks:metric(forks,'demo'),
+    openIssues:metric(issues,'demo'), openPRs:metric(prs,'demo'),
+    latestRelease:metric({tagName:tag,name:tag,publishedAt:t,body:'示範 Release notes（非真實資料）',url:'https://github.com/'+fullName+'/releases',prerelease:false},'demo'),
+    recentActivity:metric([],'demo'), lastAttemptAt:null, lastSuccessfulSyncAt:null, isDemo:true,
+  });
+  return [
+    mk('facebook/react','示範：UI 函式庫（數字為示範）','JavaScript',230000,47000,1200,300,'v19.0.0'),
+    mk('microsoft/vscode','示範：程式碼編輯器（數字為示範）','TypeScript',165000,29000,8000,900,'1.95.0'),
+    mk('pytorch/pytorch','示範：深度學習框架（數字為示範）','Python',82000,22000,15000,2000,'v2.5.0'),
+  ];
+}
+function emptyRepo(fullName) {
+  return { id:fullName, fullName, description:null, language:null,
+    htmlUrl:'https://github.com/'+fullName, license:null, archived:false,
+    pushedAt:null, createdAt:null, pinned:false, favorite:false, tags:[], workspaceIds:[],
+    stars:metric(null), forks:metric(null), openIssues:metric(null), openPRs:metric(null),
+    latestRelease:metric(null), recentActivity:metric(null),
+    lastAttemptAt:null, lastSuccessfulSyncAt:null, isDemo:false };
+}
+
+// ===== GitHub API（逾時、額度、退避）=====
+class ApiError extends Error { constructor(msg, status, retryAfter){ super(msg); this.status=status; this.retryAfter=retryAfter; } }
+async function ghFetch(path, timeoutMs) {
+  if (Date.now() < state.backoffUntil) throw new ApiError('API 限流退避中', 429);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs || 10000);
+  try {
+    const res = await fetch('https://api.github.com' + path, {
+      headers:{ 'Accept':'application/vnd.github+json' }, signal:ctrl.signal });
+    const rem = res.headers.get('x-ratelimit-remaining');
+    if (rem !== null) state.rateLimit = {
+      remaining:+rem, limit:+res.headers.get('x-ratelimit-limit'),
+      reset:+res.headers.get('x-ratelimit-reset') * 1000 };
+    renderRateLimit();
+    if (res.status === 403 || res.status === 429) {
+      const ra = res.headers.get('retry-after');
+      const waitMs = ra ? +ra*1000 : Math.max(60000, (state.rateLimit.reset||Date.now()+60000) - Date.now());
+      if (state.rateLimit.remaining === 0 || res.status === 429) {
+        state.backoffUntil = Date.now() + Math.min(waitMs, 3600000);
+        throw new ApiError('GitHub API 限流，已退避至 ' + new Date(state.backoffUntil).toLocaleTimeString('zh-TW'), res.status);
+      }
+      throw new ApiError('GitHub API 權限錯誤（403）', 403);
+    }
+    if (!res.ok) throw new ApiError('GitHub API 錯誤 HTTP ' + res.status, res.status);
+    return await res.json();
+  } catch(e) {
+    if (e.name === 'AbortError') throw new ApiError('請求逾時', 0);
+    throw e;
+  } finally { clearTimeout(timer); }
+}
+function renderRateLimit() {
+  const r = state.rateLimit;
+  $('rateLimitBadge').textContent = r.remaining === null ? 'API 額度：未知'
+    : `API 額度：${r.remaining}/${r.limit}` + (r.reset ? `（${new Date(r.reset).toLocaleTimeString('zh-TW')} 重設）` : '');
+  $('quotaLine').textContent = r.remaining === null
+    ? 'API 額度：尚未查詢（未登入約 60 次/小時，Search API 另計）。本頁不儲存任何 Token。'
+    : `API 額度：剩餘 ${r.remaining}/${r.limit}，重設時間 ${new Date(r.reset).toLocaleString('zh-TW')}。本頁不儲存任何 Token。`;
+}
+// 真實 Open PR 數：Search API total_count（不只算第一頁）
+async function fetchOpenPRCount(fullName) {
+  const q = encodeURIComponent(`repo:${fullName} is:pr is:open`);
+  const d = await ghFetch(`/search/issues?q=${q}&per_page=1`);
+  if (d.incomplete_results) throw new ApiError('搜尋結果不完整', 0);
+  return d.total_count;
+}
+function mapEvent(e) {
+  const titles = { PushEvent:'推送 commits', IssuesEvent:'Issue 活動', PullRequestEvent:'PR 活動',
+    ReleaseEvent:'發布 Release', WatchEvent:'獲得 Star', ForkEvent:'被 Fork',
+    IssueCommentEvent:'Issue 留言', CreateEvent:'建立分支/標籤' };
+  let title = titles[e.type] || e.type;
+  if (e.payload && e.payload.release) title += '：' + (e.payload.release.tag_name || '');
+  if (e.payload && e.payload.issue) title += '：' + (e.payload.issue.title || '');
+  if (e.payload && e.payload.pull_request) title += '：' + (e.payload.pull_request.title || '');
+  return { id:String(e.id), type:e.type, title, createdAt:e.created_at,
+           url:(e.payload && ((e.payload.release||{}).html_url || (e.payload.issue||{}).html_url ||
+                 (e.payload.pull_request||{}).html_url)) || ('https://github.com/' + e.repo.name),
+           repo:e.repo.name };
+}
+async function fetchRepoLive(existing) {
+  const fullName = existing.fullName;
+  const data = await ghFetch(`/repos/${fullName}`);
+  const t = nowIso();
+  const repo = Object.assign({}, existing, {
+    id:data.id, fullName:data.full_name, description:data.description, language:data.language,
+    htmlUrl:data.html_url, license:(data.license||{}).spdx_id || null, archived:!!data.archived,
+    pushedAt:data.pushed_at, createdAt:data.created_at, isDemo:false,
+    stars:metric(data.stargazers_count,'live','ok',t),
+    forks:metric(data.forks_count,'live','ok',t),
+    lastAttemptAt:t, lastSuccessfulSyncAt:t,
+  });
+  // PR/Issues 拆分（失敗 → 未知，保留舊快取值並標 cache）
+  try {
+    const prs = await fetchOpenPRCount(fullName);
+    const split = splitIssues(data.open_issues_count, prs);
+    repo.openPRs = metric(split.openPRs,'live','ok',t);
+    repo.openIssues = metric(split.openIssues,'live','ok',t);
+  } catch(e) {
+    repo.openPRs = existing.openPRs && existing.openPRs.value !== null
+      ? metric(existing.openPRs.value,'cache','stale',existing.openPRs.fetchedAt,e.message)
+      : metric(null,'unknown','error',null,e.message);
+    repo.openIssues = existing.openIssues && existing.openIssues.value !== null
+      ? metric(existing.openIssues.value,'cache','stale',existing.openIssues.fetchedAt,e.message)
+      : metric(null,'unknown','error',null,e.message);
+  }
+  // Release：404 = 無正式版（not_applicable），其他錯誤保留快取/未知
+  try {
+    const rel = await ghFetch(`/repos/${fullName}/releases/latest`);
+    repo.latestRelease = metric({ tagName:rel.tag_name, name:rel.name || rel.tag_name,
+      publishedAt:rel.published_at, body:rel.body || '', url:rel.html_url,
+      prerelease:!!rel.prerelease },'live','ok',t);
+  } catch(e) {
+    if (e.status === 404) repo.latestRelease = metric(null,'live','not_applicable',t,'無正式 Release');
+    else if (existing.latestRelease && existing.latestRelease.value)
+      repo.latestRelease = metric(existing.latestRelease.value,'cache','stale',existing.latestRelease.fetchedAt,e.message);
+    else repo.latestRelease = metric(null,'unknown','error',null,e.message);
+  }
+  // 真實事件
+  try {
+    const evs = await ghFetch(`/repos/${fullName}/events?per_page=20`);
+    repo.recentActivity = metric(evs.map(mapEvent),'live','ok',t);
+  } catch(e) {
+    repo.recentActivity = existing.recentActivity && existing.recentActivity.value
+      ? metric(existing.recentActivity.value,'cache','stale',existing.recentActivity.fetchedAt,e.message)
+      : metric(null,'unknown','error',null,e.message);
+  }
+  return repo;
+}
+function markStale(repo, errMsg) {
+  const r = Object.assign({}, repo, { lastAttemptAt: nowIso() });
+  ['stars','forks','openIssues','openPRs','latestRelease','recentActivity'].forEach(k => {
+    const m = repo[k];
+    if (m && m.source === 'live') r[k] = metric(m.value,'cache','stale',m.fetchedAt,errMsg);
+    else if (m && m.value === null) r[k] = metric(null,'unknown','error',null,errMsg);
+  });
+  return r;
+}
+function recordSnapshot(repo) {
+  if (repo.isDemo || repo.stars.source !== 'live') return; // mock 不入歷史
+  state.snapshots = dedupeSnapshots(state.snapshots.concat([{
+    repositoryId: repo.fullName, capturedAt: nowIso(),
+    stars: repo.stars.value, forks: repo.forks.value,
+    openIssues: repo.openIssues.value, openPRs: repo.openPRs.value, source:'live' }]));
+}
+function notify(title, body, repoKey) {
+  const dedupeKey = title + '|' + (repoKey||'') + '|' + new Date().toISOString().slice(0,10);
+  if (state.notifications.some(n => n.dedupeKey === dedupeKey)) return;
+  state.notifications.unshift({ id:Date.now()+Math.random(), dedupeKey, title, body,
+    createdAt:nowIso(), read:false });
+}
+function checkNotifications(before, after) {
+  if (!before || after.isDemo) return;
+  const oldTag = before.latestRelease && before.latestRelease.value && before.latestRelease.value.tagName;
+  const newTag = after.latestRelease && after.latestRelease.value && after.latestRelease.value.tagName;
+  if (newTag && oldTag && newTag !== oldTag)
+    notify('新 Release：' + after.fullName, '版本 ' + newTag, after.fullName);
+  if (!before.archived && after.archived)
+    notify('專案已封存：' + after.fullName, 'GitHub 顯示此專案已 archived', after.fullName);
+  const snaps = state.snapshots.filter(s => s.repositoryId === after.fullName);
+  const base = baselineSnapshot(snaps, 1, Date.now());
+  if (base && typeof base.stars === 'number' && typeof after.stars.value === 'number') {
+    const delta = after.stars.value - base.stars;
+    if (delta >= state.prefs.notifyThreshold)
+      notify('Stars 異常成長：' + after.fullName, `單日淨增 ${delta} Stars`, after.fullName);
+  }
+}
+async function syncRepos(list, label) {
+  if (!state.prefs.apiEnabled) { banner('warn','即時 API 已關閉，顯示的是快取/最後取得資料。'); return; }
+  if (state.syncing) return;
+  const targets = list.filter(r => !r.isDemo);
+  if (!targets.length) { banner('info','沒有可同步的真實專案（示範資料不進行同步）。'); return; }
+  state.syncing = true; state.removedDuringSync = new Set();
+  const seq = ++state.syncSeq;
+  state.lastAttemptAt = nowIso();
+  $('syncAllBtn').disabled = true; $('syncAllBtn').textContent = '同步中…';
+  let ok = 0, fail = 0;
+  try {
+    for (const target of targets) {
+      if (seq !== state.syncSeq) break; // 已被新同步/重設取消
+      const before = state.repos.find(r => normalizeKey(r.fullName) === normalizeKey(target.fullName));
+      try {
+        const fresh = await fetchRepoLive(before || target);
+        state.repos = mergeRepoLists(state.repos, [fresh], [...state.removedDuringSync]);
+        recordSnapshot(fresh); checkNotifications(before, fresh); ok++;
+      } catch(e) {
+        fail++;
+        if (before) state.repos = mergeRepoLists(state.repos, [markStale(before, e.message)], [...state.removedDuringSync]);
+        if (e.status === 429) { banner('warn', e.message + '，已停止本次同步。'); break; }
+      }
+      persistAll(); renderAll();
+    }
+    banner(fail ? 'warn' : 'ok', `${label||'同步'}完成：成功 ${ok}、失敗 ${fail}。失敗專案保留最後成功快取。`);
+  } finally {
+    state.syncing = false;
+    $('syncAllBtn').disabled = false; $('syncAllBtn').textContent = '立即同步';
+    persistAll(); renderAll();
+  }
+}
+</script>
+<script>
+'use strict';
+// ===== 渲染 =====
+function repoGrowth(repo, days) {
+  const snaps = state.snapshots.filter(s => s.repositoryId === repo.fullName);
+  const base = baselineSnapshot(snaps, days, Date.now());
+  if (!base) return { delta:null, pct:null };
+  return growth(repo.stars.value, base.stars);
+}
+function filteredRepos() {
+  const p = state.prefs;
+  let list = state.repos.filter(r =>
+    (!p.search || r.fullName.toLowerCase().includes(p.search.toLowerCase()) ||
+      (r.description||'').toLowerCase().includes(p.search.toLowerCase())) &&
+    (!p.language || r.language === p.language) &&
+    (!p.workspace || (r.workspaceIds||[]).includes(p.workspace)) &&
+    (!p.tag || (r.tags||[]).includes(p.tag)) &&
+    (!p.favOnly || r.favorite));
+  const by = {
+    pinned:(a,b)=>(b.pinned-a.pinned)||((b.stars.value||-1)-(a.stars.value||-1)),
+    stars:(a,b)=>(b.stars.value||-1)-(a.stars.value||-1),
+    growth:(a,b)=>((repoGrowth(b,7).pct ?? -Infinity)-(repoGrowth(a,7).pct ?? -Infinity)),
+    pushed:(a,b)=>Date.parse(b.pushedAt||0)-Date.parse(a.pushedAt||0),
+    name:(a,b)=>a.fullName.localeCompare(b.fullName),
+  };
+  return list.sort(by[p.sort] || by.pinned);
+}
+function sumMetric(repos, key) {
+  const known = repos.filter(r => typeof r[key].value === 'number');
+  return { sum: known.reduce((a,r)=>a+r[key].value,0), known: known.length, total: repos.length };
+}
+function renderStats() {
+  const real = state.repos.filter(r=>!r.isDemo), demo = state.repos.filter(r=>r.isDemo);
+  const s = sumMetric(real,'stars'), i = sumMetric(real,'openIssues'), pr = sumMetric(real,'openPRs');
+  const lastOk = real.map(r=>r.lastSuccessfulSyncAt).filter(Boolean).sort().pop();
+  const card = (label, val, sub) => `<div class="card p-4"><p class="text-xs text-slate-500">${label}</p>
+    <p class="mt-1 text-2xl font-bold font-mono">${val}</p><p class="text-[11px] text-slate-400">${sub}</p></div>`;
+  $('statCards').innerHTML =
+    card('追蹤專案', real.length, demo.length ? `另有示範 ${demo.length}（不計入統計）` : '真實專案') +
+    card('總 Stars', s.known ? formatNum(s.sum) : '未知', `已知 ${s.known}/${s.total} 個專案`) +
+    card('Open Issues', i.known ? formatNum(i.sum) : '未知', `已知 ${i.known}/${i.total}（不含 PR）`) +
+    card('Open PRs', pr.known ? formatNum(pr.sum) : '未知', `已知 ${pr.known}/${pr.total}（Search API）`);
+  $('syncStatusLine').textContent =
+    `最後嘗試同步：${state.lastAttemptAt ? new Date(state.lastAttemptAt).toLocaleString('zh-TW') : '無'} · ` +
+    `最後成功同步：${lastOk ? new Date(lastOk).toLocaleString('zh-TW') : '無'} · ` +
+    (state.prefs.apiEnabled ? '連線模式：即時 API 開啟' : '連線模式：即時 API 關閉（顯示快取）');
+  $('apiToggleBtn').textContent = '即時 API：' + (state.prefs.apiEnabled ? '開啟' : '關閉');
+  $('apiToggleBtn').setAttribute('aria-pressed', String(state.prefs.apiEnabled));
+}
+function healthFor(repo) {
+  const daysSincePush = repo.pushedAt ? (Date.now()-Date.parse(repo.pushedAt))/86400000 : null;
+  const activity = daysSincePush === null ? null : Math.max(0, 100 - daysSincePush * 1.5);
+  const relDays = repo.latestRelease.value && repo.latestRelease.value.publishedAt
+    ? (Date.now()-Date.parse(repo.latestRelease.value.publishedAt))/86400000 : null;
+  const release = relDays === null ? null : Math.max(0, 100 - relDays * 0.4);
+  const g = repoGrowth(repo, 30);
+  const growthScore = g.pct === null ? null : Math.max(0, Math.min(100, 50 + g.pct * 5));
+  const docs = repo.license ? 70 : 30;
+  return healthScore({ activity, release, growth: growthScore, docs,
+    issue:null, pr:null }); // Issue/PR 效率需後端採樣，標示缺資料不假評
+}
+function repoCard(r) {
+  const g7 = repoGrowth(r,7);
+  const h = healthFor(r);
+  const rel = r.latestRelease;
+  const relText = rel.value ? escapeHtml(rel.value.tagName)
+    : (rel.status === 'not_applicable' ? '無正式 Release' : '未知');
+  const wsNames = (r.workspaceIds||[]).map(id => (state.workspaces.find(w=>w.id===id)||{}).name).filter(Boolean);
+  return `<article class="card p-4 space-y-2">
+    <div class="flex items-start gap-2">
+      <div class="min-w-0 flex-1">
+        <button class="font-mono font-bold text-left hover:text-indigo-500 truncate block max-w-full" data-act="detail" data-repo="${escapeHtml(r.fullName)}">${escapeHtml(r.fullName)}</button>
+        <p class="text-xs text-slate-500 line-clamp-2">${escapeHtml(r.description || '（無描述）')}</p>
+      </div>
+      ${r.isDemo ? '<span class="badge src-demo">示範資料</span>' : srcBadge(r.stars)}
+    </div>
+    <div class="flex flex-wrap gap-1 text-[11px]">
+      ${r.language ? `<span class="badge src-unknown">${escapeHtml(r.language)}</span>`:''}
+      ${r.archived ? '<span class="badge src-cache">已封存</span>':''}
+      ${wsNames.map(n=>`<span class="badge src-live">${escapeHtml(n)}</span>`).join('')}
+      ${(r.tags||[]).map(t=>`<span class="badge src-unknown">#${escapeHtml(t)}</span>`).join('')}
+    </div>
+    <div class="grid grid-cols-4 gap-2 text-center text-xs">
+      <div>⭐<div class="font-mono font-bold">${formatNum(r.stars.value)}</div>Stars</div>
+      <div>🍴<div class="font-mono font-bold">${formatNum(r.forks.value)}</div>Forks</div>
+      <div>🐛<div class="font-mono font-bold">${formatNum(r.openIssues.value)}</div>Issues</div>
+      <div>🔀<div class="font-mono font-bold">${formatNum(r.openPRs.value)}</div>PRs</div>
+    </div>
+    <p class="text-xs text-slate-500">最新版本：<span class="font-mono">${relText}</span> ${srcBadge(rel)}
+      · 最後 push：${relTime(r.pushedAt)}
+      ${g7.delta !== null ? `· 7日 Stars ${g7.delta>=0?'+':''}${g7.delta}${g7.pct!==null?` (${g7.pct.toFixed(1)}%)`:''}` : '· 成長：資料不足'}
+      · 健康分：${h.score === null ? '資料不足' : h.score + '（覆蓋率 ' + h.coverage + '%，自訂評分非官方）'}</p>
+    <div class="flex flex-wrap gap-1.5 pt-1">
+      <button class="btn" data-act="pin" data-repo="${escapeHtml(r.fullName)}">${r.pinned?'📌 已置頂':'置頂'}</button>
+      <button class="btn" data-act="fav" data-repo="${escapeHtml(r.fullName)}">${r.favorite?'★ 已收藏':'收藏'}</button>
+      <label class="btn flex items-center gap-1"><input type="checkbox" data-act="compare" data-repo="${escapeHtml(r.fullName)}" ${state.compareSet.has(normalizeKey(r.fullName))?'checked':''}/> 比較</label>
+      ${r.isDemo ? '' : `<button class="btn" data-act="sync-one" data-repo="${escapeHtml(r.fullName)}">同步</button>`}
+      <a class="btn" href="${escapeHtml(safeUrl(r.htmlUrl))}" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      <button class="btn text-red-600 ml-auto" data-act="remove" data-repo="${escapeHtml(r.fullName)}">移除</button>
+    </div>
+  </article>`;
+}
+function renderRepos() {
+  const list = filteredRepos();
+  $('repoGrid').innerHTML = list.map(repoCard).join('');
+  $('emptyState').classList.toggle('hidden', state.repos.length > 0);
+  $('filteredCount').textContent = `顯示 ${list.length} / ${state.repos.length}`;
+  const langs = [...new Set(state.repos.map(r=>r.language).filter(Boolean))].sort();
+  const cur = state.prefs.language;
+  $('languageFilter').innerHTML = '<option value="">全部語言</option>' +
+    langs.map(l=>`<option ${l===cur?'selected':''}>${escapeHtml(l)}</option>`).join('');
+  const tags = [...new Set(state.repos.flatMap(r=>r.tags||[]))].sort();
+  $('tagFilter').innerHTML = '<option value="">全部標籤</option>' +
+    tags.map(t=>`<option ${t===state.prefs.tag?'selected':''}>${escapeHtml(t)}</option>`).join('');
+  $('workspaceFilter').innerHTML = '<option value="">全部工作區</option>' +
+    state.workspaces.map(w=>`<option value="${w.id}" ${w.id===state.prefs.workspace?'selected':''}>${escapeHtml(w.name)}</option>`).join('');
+  // 事件時間軸（真實事件彙總）
+  const events = state.repos.flatMap(r => (r.recentActivity.value||[]))
+    .sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)).slice(0,50);
+  $('activityFeed').innerHTML = events.length ? events.map(e => `
+    <div class="flex gap-2 text-sm border-b border-slate-100 dark:border-slate-800 pb-2">
+      <span class="text-slate-400 text-xs whitespace-nowrap">${relTime(e.createdAt)}</span>
+      <div class="min-w-0"><span class="font-mono text-xs">${escapeHtml(e.repo)}</span>
+      <a class="hover:text-indigo-500" href="${escapeHtml(safeUrl(e.url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(e.title)}</a>
+      <span class="text-[11px] text-slate-400">${escapeHtml(e.type)} · ${new Date(e.createdAt).toLocaleString('zh-TW')}</span></div>
+    </div>`).join('')
+    : '<p class="text-sm text-slate-500">尚無真實事件資料（同步後顯示 GitHub 公開事件）。</p>';
+}
+function renderTrends() {
+  const days = +state.prefs.trendRange, mk = state.prefs.trendMetric;
+  const cutoff = Date.now() - days*86400000;
+  const series = state.repos.filter(r=>!r.isDemo).map(r => ({
+    name:r.fullName,
+    points: state.snapshots.filter(s=>s.repositoryId===r.fullName && Date.parse(s.capturedAt)>=cutoff
+      && typeof s[mk]==='number').map(s=>({t:Date.parse(s.capturedAt), v:s[mk]})),
+  })).filter(s=>s.points.length);
+  const enough = series.some(s=>s.points.length>=2);
+  if (!enough) {
+    $('trendChart').innerHTML = '<p class="text-sm text-slate-500 py-8 text-center">資料不足：開始收集資料中。每次真實同步成功會寫入一筆快照，累積至少 2 天後顯示曲線。</p>';
+  } else {
+    const W=900,H=300,P=44, colors=['#6366f1','#059669','#d97706','#dc2626','#7c3aed','#0891b2'];
+    const all = series.flatMap(s=>s.points);
+    const t0=Math.min(...all.map(p=>p.t)), t1=Math.max(...all.map(p=>p.t));
+    const v0=Math.min(...all.map(p=>p.v)), v1=Math.max(...all.map(p=>p.v));
+    const X=t=>P+(t1===t0?0.5:(t-t0)/(t1-t0))*(W-2*P), Y=v=>H-P-(v1===v0?0.5:(v-v0)/(v1-v0))*(H-2*P);
+    const lines = series.map((s,i)=>`<polyline fill="none" stroke="${colors[i%6]}" stroke-width="2"
+      points="${s.points.map(p=>X(p.t)+','+Y(p.v)).join(' ')}"/>` +
+      s.points.map(p=>`<circle cx="${X(p.t)}" cy="${Y(p.v)}" r="3" fill="${colors[i%6]}"><title>${escapeHtml(s.name)} ${new Date(p.t).toLocaleDateString('zh-TW')}：${p.v}</title></circle>`).join('')).join('');
+    const legend = series.map((s,i)=>`<span class="mr-3 text-xs"><span style="color:${colors[i%6]}">●</span> ${escapeHtml(s.name)}</span>`).join('');
+    $('trendChart').innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="w-full" role="img" aria-label="趨勢圖">
+      <line x1="${P}" y1="${H-P}" x2="${W-P}" y2="${H-P}" stroke="#94a3b8"/>
+      <line x1="${P}" y1="${P}" x2="${P}" y2="${H-P}" stroke="#94a3b8"/>
+      <text x="${P}" y="${H-12}" font-size="11" fill="#64748b">${new Date(t0).toLocaleDateString('zh-TW')}</text>
+      <text x="${W-P-70}" y="${H-12}" font-size="11" fill="#64748b">${new Date(t1).toLocaleDateString('zh-TW')}</text>
+      <text x="4" y="${P}" font-size="11" fill="#64748b">${formatNum(v1)}</text>
+      <text x="4" y="${H-P}" font-size="11" fill="#64748b">${formatNum(v0)}</text>${lines}</svg>
+      <div>${legend}</div>`;
+  }
+  const rows = state.repos.filter(r=>!r.isDemo).map(r => {
+    const g = d => { const x = repoGrowth(r,d);
+      return x.delta===null ? '資料不足' : `${x.delta>=0?'+':''}${x.delta}${x.pct!==null?` (${x.pct.toFixed(1)}%)`:' (N/A)'}`; };
+    return `<tr><td class="font-mono">${escapeHtml(r.fullName)}</td><td>${g(1)}</td><td>${g(7)}</td><td>${g(30)}</td></tr>`;
+  }).join('');
+  $('trendTable').innerHTML = `<table class="cmp"><thead><tr><th>專案</th><th>24h Stars</th><th>7d</th><th>30d</th></tr></thead><tbody>${rows||'<tr><td colspan="4">尚無真實專案</td></tr>'}</tbody></table>`;
+}
+function renderCompare() {
+  $('comparePicker').innerHTML = state.repos.map(r =>
+    `<label class="btn flex items-center gap-1"><input type="checkbox" data-act="compare" data-repo="${escapeHtml(r.fullName)}" ${state.compareSet.has(normalizeKey(r.fullName))?'checked':''}/> ${escapeHtml(r.fullName)}${r.isDemo?'（示範）':''}</label>`).join('')
+    || '<p class="text-sm text-slate-500">尚無專案</p>';
+  const sel = state.repos.filter(r=>state.compareSet.has(normalizeKey(r.fullName)));
+  if (sel.length < 2) { $('compareResult').innerHTML = '<p class="text-sm text-slate-500">請勾選 2–5 個專案進行比較（篩選不會丟失已選項目）。</p>'; return; }
+  const row = (label, fn) => `<tr><th>${label}</th>${sel.map(r=>`<td>${fn(r)}</td>`).join('')}</tr>`;
+  const num = m => typeof m.value==='number' ? formatNum(m.value) : '未知';
+  $('compareResult').innerHTML = `<table class="cmp"><thead><tr><th>指標</th>${sel.map(r=>`<th class="font-mono">${escapeHtml(r.fullName)}${r.isDemo?'（示範）':''}</th>`).join('')}</tr></thead><tbody>
+    ${row('Stars', r=>num(r.stars)+' '+srcBadge(r.stars))}
+    ${row('Forks', r=>num(r.forks))}
+    ${row('Open Issues', r=>num(r.openIssues))}
+    ${row('Open PRs', r=>num(r.openPRs))}
+    ${row('7日成長', r=>{const g=repoGrowth(r,7);return g.delta===null?'資料不足':`${g.delta>=0?'+':''}${g.delta}${g.pct!==null?` (${g.pct.toFixed(1)}%)`:''}`;})}
+    ${row('最近 Release', r=>r.latestRelease.value?escapeHtml(r.latestRelease.value.tagName):(r.latestRelease.status==='not_applicable'?'無正式 Release':'未知'))}
+    ${row('最後 push', r=>relTime(r.pushedAt))}
+    ${row('授權', r=>escapeHtml(r.license||'未知'))}
+    ${row('語言', r=>escapeHtml(r.language||'未知'))}
+    ${row('健康分（自訂）', r=>{const h=healthFor(r);return h.score===null?'資料不足':h.score+'（覆蓋率 '+h.coverage+'%）';})}
+  </tbody></table>
+  <p class="text-[11px] text-slate-500 mt-2">Commit 活躍度、Issue 回應時間、PR 合併時間需後端採樣，尚未連線，不以假數據填補。</p>`;
+}
+function renderNotify() {
+  const unread = state.notifications.filter(n=>!n.read).length;
+  $('notifyCount').textContent = unread;
+  $('notifyCount').classList.toggle('hidden', !unread);
+  $('notifyList').innerHTML = state.notifications.length ? state.notifications.map(n => `
+    <div class="flex gap-2 items-start border-b border-slate-100 dark:border-slate-800 pb-2 ${n.read?'opacity-60':''}">
+      <div class="flex-1"><p class="font-semibold text-sm">${escapeHtml(n.title)}</p>
+      <p class="text-xs text-slate-500">${escapeHtml(n.body)} · ${new Date(n.createdAt).toLocaleString('zh-TW')}</p></div>
+      ${n.read?'':`<button class="btn" data-act="read-notify" data-id="${n.id}">已讀</button>`}
+    </div>`).join('') : '<p class="text-sm text-slate-500">尚無通知。同步時偵測到新 Release、Stars 異常成長或封存會在此顯示。</p>';
+}
+function renderWorkspaces() {
+  $('workspaceList').innerHTML = state.workspaces.length ? state.workspaces.map(w => `
+    <div class="flex items-center gap-2 flex-wrap">
+      <span class="font-semibold text-sm">${escapeHtml(w.name)}</span>
+      <span class="text-xs text-slate-500">${state.repos.filter(r=>(r.workspaceIds||[]).includes(w.id)).length} 個專案</span>
+      <button class="btn" data-act="rename-ws" data-id="${w.id}">重新命名</button>
+      <button class="btn text-red-600" data-act="delete-ws" data-id="${w.id}">刪除工作區</button>
+    </div>`).join('') : '<p class="text-sm text-slate-500">尚無工作區。建議：AI/LLM、Biomedical Research、Quantitative Finance、Web Development、Robotics/Simulation。</p>';
+}
+function renderAll() { renderStats(); renderRepos(); renderTrends(); renderCompare(); renderNotify(); renderWorkspaces(); renderRateLimit(); }
+</script>
+<script>
+'use strict';
+// ===== 詳情抽屜 =====
+let lastFocus = null;
+function openDrawer(fullName) {
+  const r = state.repos.find(x=>normalizeKey(x.fullName)===normalizeKey(fullName));
+  if (!r) return;
+  state.drawerRepo = r.fullName; lastFocus = document.activeElement;
+  $('drawerTitle').textContent = r.fullName + (r.isDemo ? '（示範資料）' : '');
+  $('drawerSubtitle').textContent = r.description || '';
+  $('drawerLink').href = safeUrl(r.htmlUrl);
+  const h = healthFor(r);
+  const partNames = { activity:'Commit 活躍度（以最後 push 近似）', issue:'Issue 處理效率', pr:'PR 合併效率',
+    release:'Release 維護頻率', growth:'社群成長', docs:'文件完整度（授權）' };
+  const rel = r.latestRelease;
+  const wsChecks = state.workspaces.map(w =>
+    `<label class="flex items-center gap-1 text-xs"><input type="checkbox" data-act="ws-toggle" data-id="${w.id}" ${(r.workspaceIds||[]).includes(w.id)?'checked':''}/> ${escapeHtml(w.name)}</label>`).join('') || '<span class="text-xs text-slate-500">尚無工作區（到設定建立）</span>';
+  $('drawerBody').innerHTML = `
+    <div class="grid grid-cols-2 gap-2 text-xs">
+      <div class="card p-3">Stars<div class="text-lg font-mono font-bold">${formatNum(r.stars.value)}</div>${srcBadge(r.stars)}</div>
+      <div class="card p-3">Forks<div class="text-lg font-mono font-bold">${formatNum(r.forks.value)}</div>${srcBadge(r.forks)}</div>
+      <div class="card p-3">Open Issues<div class="text-lg font-mono font-bold">${formatNum(r.openIssues.value)}</div>${srcBadge(r.openIssues)}</div>
+      <div class="card p-3">Open PRs<div class="text-lg font-mono font-bold">${formatNum(r.openPRs.value)}</div>${srcBadge(r.openPRs)}</div>
+    </div>
+    <p class="text-xs text-slate-500">語言 ${escapeHtml(r.language||'未知')} · 授權 ${escapeHtml(r.license||'未知')} ·
+      最後 push ${relTime(r.pushedAt)} · 最後嘗試同步 ${r.lastAttemptAt?new Date(r.lastAttemptAt).toLocaleString('zh-TW'):'無'} ·
+      最後成功同步 ${r.lastSuccessfulSyncAt?new Date(r.lastSuccessfulSyncAt).toLocaleString('zh-TW'):'無'}</p>
+    <div><h4 class="font-bold mb-1">健康評分（自訂、非 GitHub 官方）</h4>
+      <p class="text-sm">${h.score===null ? '資料不足，不評分（覆蓋率 '+h.coverage+'%）' : h.score+' / 100（覆蓋率 '+h.coverage+'%，缺資料指標已重分配權重）'}</p>
+      <ul class="text-xs text-slate-500 space-y-0.5">${Object.keys(h.parts).map(k =>
+        `<li>${partNames[k]}（權重 ${h.parts[k].weight}%）：${h.parts[k].score===null?'無資料':Math.round(h.parts[k].score)}</li>`).join('')}</ul>
+      <p class="text-[11px] text-slate-400">Issue/PR 效率需後端採樣，尚未連線；成熟穩定專案不應僅因發布慢判定不健康。</p></div>
+    <div><h4 class="font-bold mb-1">標籤與工作區</h4>
+      <div class="flex gap-2 flex-wrap items-center">
+        <input id="tagInput" class="input" placeholder="新增標籤後按 Enter" value="${escapeHtml((r.tags||[]).join(', '))}" aria-label="標籤（逗號分隔）" />
+      </div>
+      <div class="flex gap-3 flex-wrap mt-2">${wsChecks}</div></div>
+    <div><h4 class="font-bold mb-1">最新正式 Release ${srcBadge(rel)}</h4>
+      ${rel.value ? `<p class="font-mono text-sm">${escapeHtml(rel.value.tagName)} <span class="text-xs text-slate-500">${rel.value.publishedAt?new Date(rel.value.publishedAt).toLocaleDateString('zh-TW'):''}</span>
+        <a class="text-indigo-500 underline text-xs" href="${escapeHtml(safeUrl(rel.value.url))}" target="_blank" rel="noopener noreferrer">原文 ↗</a></p>
+        <details class="mt-1"><summary class="cursor-pointer text-xs text-indigo-500">展開完整 Release notes</summary>
+        <div class="mt-2 text-xs leading-relaxed max-h-80 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded-lg p-3">${renderMarkdownSafe(rel.value.body || '（無內容）')}</div></details>`
+      : `<p class="text-sm text-slate-500">${rel.status==='not_applicable'?'此專案無正式 Release（不以 tag/branch 冒充）。':'未知'+(rel.error?'（'+escapeHtml(rel.error)+'）':'')}</p>`}
+    </div>
+    <div><h4 class="font-bold mb-1">真實事件 ${srcBadge(r.recentActivity)}</h4>
+      ${(r.recentActivity.value||[]).length ? r.recentActivity.value.map(e =>
+        `<p class="text-xs py-1 border-b border-slate-100 dark:border-slate-800"><span class="text-slate-400">${relTime(e.createdAt)}</span>
+         <a class="hover:text-indigo-500" href="${escapeHtml(safeUrl(e.url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(e.title)}</a></p>`).join('')
+        : '<p class="text-sm text-slate-500">無事件資料</p>'}
+    </div>`;
+  $('drawerBackdrop').classList.remove('hidden');
+  $('closeDrawerBtn').focus();
+  const tagInput = $('tagInput');
+  if (tagInput) tagInput.addEventListener('change', () => {
+    r.tags = tagInput.value.split(',').map(s=>s.trim()).filter(Boolean);
+    persistAll(); renderAll();
+  });
+}
+function closeDrawer() {
+  $('drawerBackdrop').classList.add('hidden'); state.drawerRepo = null;
+  if (lastFocus) lastFocus.focus();
+}
+
+// ===== 匯出 / 匯入 =====
+function download(name, content, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([content], { type: type || 'text/plain;charset=utf-8' }));
+  a.download = name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+}
+function exportCsv() {
+  const rows = [['fullName','description','language','stars','stars_source','forks','openIssues','openPRs',
+    'latestRelease','pushedAt','license','tags','pinned','favorite','lastSuccessfulSyncAt']];
+  state.repos.forEach(r => rows.push([r.fullName, r.description||'', r.language||'',
+    r.stars.value, r.isDemo?'demo':r.stars.source, r.forks.value, r.openIssues.value, r.openPRs.value,
+    r.latestRelease.value?r.latestRelease.value.tagName:'', r.pushedAt||'', r.license||'',
+    (r.tags||[]).join(';'), r.pinned, r.favorite, r.lastSuccessfulSyncAt||'']));
+  download('repopulse-repos.csv', toCsv(rows), 'text/csv;charset=utf-8');
+}
+function exportHistoryCsv() {
+  const rows = [['repositoryId','capturedAt','stars','forks','openIssues','openPRs','source']];
+  state.snapshots.forEach(s => rows.push([s.repositoryId,s.capturedAt,s.stars,s.forks,s.openIssues,s.openPRs,s.source]));
+  download('repopulse-history.csv', toCsv(rows), 'text/csv;charset=utf-8');
+}
+function exportJson() {
+  download('repopulse-backup.json', JSON.stringify({ schemaVersion:1, exportedAt:nowIso(),
+    repos:state.repos, snapshots:state.snapshots, workspaces:state.workspaces, prefs:state.prefs }, null, 2),
+    'application/json');
+}
+
+// ===== 探索（Search API 簡化版）=====
+async function explore() {
+  if (!state.prefs.apiEnabled) { banner('warn','即時 API 已關閉，無法探索。'); return; }
+  const days = +$('exploreRange').value;
+  const since = new Date(Date.now()-days*86400000).toISOString().slice(0,10);
+  let q = `created:>=${since} stars:>=${Math.max(0,+$('exploreMinStars').value||0)}`;
+  if ($('exploreTopic').value.trim()) q += ' ' + $('exploreTopic').value.trim();
+  if ($('exploreLang').value.trim()) q += ' language:' + $('exploreLang').value.trim();
+  $('exploreResult').innerHTML = '<div class="skeleton h-16"></div>';
+  try {
+    const d = await ghFetch('/search/repositories?q=' + encodeURIComponent(q) + '&sort=stars&order=desc&per_page=20');
+    $('exploreResult').innerHTML =
+      `<p class="text-xs text-slate-500">查詢時間 ${new Date().toLocaleString('zh-TW')} · 累計 Stars 排行（非成長排行）· 共 ${d.total_count} 筆</p>` +
+      d.items.map((it,i) => `<div class="flex gap-2 items-start border-b border-slate-100 dark:border-slate-800 pb-2">
+        <span class="font-mono text-slate-400 w-6">${i+1}</span>
+        <div class="flex-1 min-w-0">
+          <a class="font-mono font-semibold hover:text-indigo-500" href="${escapeHtml(safeUrl(it.html_url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(it.full_name)}</a>
+          <p class="text-xs text-slate-500 truncate">${escapeHtml(it.description||'')}</p>
+          <p class="text-[11px] text-slate-400">⭐ ${formatNum(it.stargazers_count)} · ${escapeHtml(it.language||'未知語言')} · 建立 ${new Date(it.created_at).toLocaleDateString('zh-TW')}</p>
+        </div>
+        <button class="btn" data-act="track" data-repo="${escapeHtml(it.full_name)}">一鍵追蹤</button>
+      </div>`).join('');
+  } catch(e) {
+    $('exploreResult').innerHTML = `<p class="text-sm text-red-600">查詢失敗：${escapeHtml(e.message)}</p>`;
+  }
+}
+
+// ===== 新增 / 移除 =====
+async function addRepo(fullName) {
+  const parsed = parseOwnerRepo(fullName);
+  if (!parsed) { banner('error','格式錯誤，請輸入 owner/repo 或 GitHub URL。'); return false; }
+  if (state.repos.some(r=>normalizeKey(r.fullName)===normalizeKey(parsed))) {
+    banner('warn', parsed + ' 已在追蹤清單中。'); return false;
+  }
+  const repo = emptyRepo(parsed);
+  state.repos.push(repo); persistAll(); renderAll();
+  if (state.prefs.apiEnabled) {
+    try {
+      const fresh = await fetchRepoLive(repo);
+      state.repos = mergeRepoLists(state.repos, [fresh], [...state.removedDuringSync]);
+      recordSnapshot(fresh); banner('ok','已新增並同步 ' + parsed);
+    } catch(e) {
+      if (e.status === 404) {
+        // BUG-15：不存在的 repo 不生成假數據，移除待驗證項目
+        state.repos = state.repos.filter(r=>normalizeKey(r.fullName)!==normalizeKey(parsed));
+        banner('error', parsed + ' 不存在或不可存取，未加入清單（不生成假數據）。');
+        persistAll(); renderAll(); return false;
+      }
+      state.repos = mergeRepoLists(state.repos, [markStale(repo, e.message)], []);
+      banner('warn','已加入 ' + parsed + '，但同步失敗（' + e.message + '），數值顯示未知。');
+    }
+    persistAll(); renderAll();
+  } else banner('info','已加入 ' + parsed + '（API 關閉，尚未取得資料）。');
+  return true;
+}
+function removeRepo(fullName) {
+  if (!confirm('確定移除追蹤 ' + fullName + '？（歷史快照保留）')) return;
+  state.removedDuringSync.add(normalizeKey(fullName));
+  state.repos = state.repos.filter(r=>normalizeKey(r.fullName)!==normalizeKey(fullName));
+  state.compareSet.delete(normalizeKey(fullName));
+  persistAll(); renderAll(); closeDrawer();
+}
+
+// ===== 自動同步 =====
+function setupAutoSync() {
+  if (state.autoTimer) { clearInterval(state.autoTimer); state.autoTimer = null; }
+  const min = +state.prefs.autoSyncMin;
+  if (!min) return;
+  state.autoTimer = setInterval(() => {
+    if (document.visibilityState === 'visible' && state.prefs.apiEnabled) {
+      state.lastAutoSyncAt = Date.now(); syncRepos(state.repos, '自動同步');
+    }
+  }, min*60000);
+}
+document.addEventListener('visibilitychange', () => {
+  const min = +state.prefs.autoSyncMin;
+  if (document.visibilityState === 'visible' && min && state.prefs.apiEnabled &&
+      Date.now() - state.lastAutoSyncAt > min*60000) {
+    state.lastAutoSyncAt = Date.now(); syncRepos(state.repos, '補同步');
+  }
+});
+
+// ===== 初始化（含舊版遷移、空清單持久化）=====
+function init() {
+  // 主題
+  const theme = lsGet(LS.theme, null);
+  if (theme === 'dark' || (!theme && matchMedia('(prefers-color-scheme: dark)').matches))
+    document.documentElement.classList.add('dark');
+  // 偏好
+  Object.assign(state.prefs, lsGet(LS.prefs, {}));
+  // 追蹤清單：區分未初始化 / 空陣列 / 損毀
+  const rawRepos = localStorage.getItem(LS.repos);
+  if (rawRepos === null) {
+    // 舊版遷移：嘗試讀取舊 key 的 fullName 清單（不遷移舊估算數值）
+    let migrated = [];
+    try {
+      const old = JSON.parse(localStorage.getItem('repopulse_repos') || '[]');
+      if (Array.isArray(old)) migrated = old.map(r=>r && r.fullName).filter(Boolean)
+        .map(n=>emptyRepo(parseOwnerRepo(n)||n)).filter(r=>parseOwnerRepo(r.fullName));
+    } catch(e) {}
+    state.repos = migrated;
+    if (migrated.length) banner('info','已遷移舊版追蹤清單（'+migrated.length+' 個），數值需重新同步取得。');
+  } else {
+    try { const v = JSON.parse(rawRepos); state.repos = Array.isArray(v) ? v : []; }
+    catch(e) { state.repos = []; banner('error','儲存資料損毀，已以空清單啟動（未覆寫備份前請勿重設）。'); }
+  }
+  state.snapshots = dedupeSnapshots(lsGet(LS.snapshots, []));
+  state.workspaces = lsGet(LS.workspaces, []);
+  state.notifications = lsGet(LS.notifications, []);
+  // 還原 UI 偏好
+  $('searchInput').value = state.prefs.search || '';
+  $('sortSelect').value = state.prefs.sort || 'pinned';
+  $('favOnly').checked = !!state.prefs.favOnly;
+  $('autoSyncSelect').value = String(state.prefs.autoSyncMin ?? 30);
+  $('trendRange').value = String(state.prefs.trendRange || 30);
+  $('trendMetric').value = state.prefs.trendMetric || 'stars';
+  $('notifyThreshold').value = state.prefs.notifyThreshold || 100;
+  $('quickAdd').innerHTML = '快速加入：' + ['facebook/react','microsoft/vscode','pytorch/pytorch','openai/whisper']
+    .map(n=>`<button class="btn" data-act="track" data-repo="${n}">${n}</button>`).join('');
+  renderAll(); setupAutoSync();
+  if (!navigator.onLine) banner('warn','目前離線，顯示快取資料。');
+}
+
+// ===== 事件綁定 =====
+document.querySelectorAll('.tabbtn').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('.tabbtn').forEach(x=>x.classList.toggle('active', x===b));
+  ['overview','trends','compare','explore','notify','settings'].forEach(t =>
+    $('tab-'+t).classList.toggle('hidden', t !== b.dataset.tab));
+  renderAll();
+}));
+$('themeBtn').addEventListener('click', () => {
+  const dark = document.documentElement.classList.toggle('dark');
+  lsSet(LS.theme, dark ? 'dark' : 'light');
+});
+$('apiToggleBtn').addEventListener('click', () => {
+  state.prefs.apiEnabled = !state.prefs.apiEnabled;
+  if (!state.prefs.apiEnabled) {
+    // BUG-14：關閉 API 後既有 live 標為快取，不變 mock
+    state.repos = state.repos.map(r => r.isDemo ? r : markStale(r, 'API 已關閉'));
+  }
+  persistAll(); renderAll();
+});
+$('syncAllBtn').addEventListener('click', () => syncRepos(state.repos, '手動同步'));
+$('addForm').addEventListener('submit', e => { e.preventDefault(); addRepo($('repoInput').value).then(ok=>{ if(ok) $('repoInput').value=''; }); });
+$('loadDemoBtn').addEventListener('click', () => {
+  const demos = demoRepos().filter(d=>!state.repos.some(r=>normalizeKey(r.fullName)===normalizeKey(d.fullName)));
+  state.repos = state.repos.concat(demos); persistAll(); renderAll();
+  banner('info','已載入示範資料（明確標示，不計入真實統計、不進入歷史）。');
+});
+const bindPref = (id, key, parse) => $(id).addEventListener('input', e => {
+  state.prefs[key] = parse ? parse(e.target) : e.target.value; persistAll(); renderAll();
+});
+bindPref('searchInput','search'); bindPref('languageFilter','language');
+bindPref('workspaceFilter','workspace'); bindPref('tagFilter','tag'); bindPref('sortSelect','sort');
+bindPref('favOnly','favOnly', t=>t.checked);
+bindPref('trendRange','trendRange', t=>+t.value); bindPref('trendMetric','trendMetric');
+bindPref('notifyThreshold','notifyThreshold', t=>Math.max(1,+t.value||100));
+$('autoSyncSelect').addEventListener('change', e => {
+  state.prefs.autoSyncMin = +e.target.value; persistAll(); setupAutoSync();
+});
+$('exploreBtn').addEventListener('click', explore);
+$('exportCsvBtn').addEventListener('click', exportCsv);
+$('exportHistoryBtn').addEventListener('click', exportHistoryCsv);
+$('exportJsonBtn').addEventListener('click', exportJson);
+$('exportCompareBtn').addEventListener('click', () => {
+  const sel = state.repos.filter(r=>state.compareSet.has(normalizeKey(r.fullName)));
+  const rows = [['metric', ...sel.map(r=>r.fullName)],
+    ['stars', ...sel.map(r=>r.stars.value)], ['forks', ...sel.map(r=>r.forks.value)],
+    ['openIssues', ...sel.map(r=>r.openIssues.value)], ['openPRs', ...sel.map(r=>r.openPRs.value)]];
+  download('repopulse-compare.csv', toCsv(rows), 'text/csv;charset=utf-8');
+});
+$('importJsonInput').addEventListener('change', async e => {
+  const file = e.target.files[0]; if (!file) return;
+  if (file.size > 5*1024*1024) { banner('error','備份檔過大（上限 5MB）。'); return; }
+  try {
+    const obj = JSON.parse(await file.text());
+    const err = validateBackup(obj);
+    if (err) { banner('error','匯入失敗：'+err); return; }
+    const mode = confirm('匯入備份：按「確定」合併（保留現有），按「取消」改為取代現有清單。');
+    if (mode) {
+      state.repos = mergeRepoLists(state.repos, obj.repos, []);
+      state.snapshots = dedupeSnapshots(state.snapshots.concat(obj.snapshots||[]));
+    } else {
+      if (!confirm('確定取代現有清單？此動作無法復原。')) return;
+      state.repos = obj.repos; state.snapshots = dedupeSnapshots(obj.snapshots||[]);
+    }
+    if (Array.isArray(obj.workspaces)) state.workspaces = obj.workspaces;
+    persistAll(); renderAll(); banner('ok','備份匯入完成。');
+  } catch(err) { banner('error','匯入失敗：檔案不是有效 JSON。'); }
+  e.target.value = '';
+});
+$('workspaceForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const name = $('workspaceName').value.trim(); if (!name) return;
+  state.workspaces.push({ id:'ws'+Date.now(), name });
+  $('workspaceName').value=''; persistAll(); renderAll();
+});
+$('markAllReadBtn').addEventListener('click', () => {
+  state.notifications.forEach(n=>n.read=true); persistAll(); renderNotify();
+});
+$('resetBtn').addEventListener('click', () => {
+  if (!confirm('重設將清空追蹤清單。建議先匯出 JSON 備份。確定繼續？')) return;
+  if (!confirm('再次確認：清空後無法復原（歷史快照保留）。')) return;
+  state.syncSeq++; state.repos = []; state.compareSet.clear();
+  persistAll(); renderAll(); banner('info','追蹤清單已重設為空。');
+});
+$('closeDrawerBtn').addEventListener('click', closeDrawer);
+$('drawerBackdrop').addEventListener('click', e => { if (e.target === $('drawerBackdrop')) closeDrawer(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
+$('drawerRemoveBtn').addEventListener('click', () => { if (state.drawerRepo) removeRepo(state.drawerRepo); });
+$('drawerSyncBtn').addEventListener('click', () => {
+  const r = state.repos.find(x=>x.fullName===state.drawerRepo);
+  if (r) syncRepos([r], '單一同步').then(()=>openDrawer(r.fullName));
+});
+document.body.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  const act = el.dataset.act, name = el.dataset.repo;
+  const repo = name && state.repos.find(r=>normalizeKey(r.fullName)===normalizeKey(name));
+  if (act === 'detail') openDrawer(name);
+  else if (act === 'remove') removeRepo(name);
+  else if (act === 'track') addRepo(name);
+  else if (act === 'sync-one' && repo) syncRepos([repo], '單一同步');
+  else if (act === 'pin' && repo) { repo.pinned = !repo.pinned; persistAll(); renderAll(); }
+  else if (act === 'fav' && repo) { repo.favorite = !repo.favorite; persistAll(); renderAll(); }
+  else if (act === 'read-notify') {
+    const n = state.notifications.find(x=>String(x.id)===el.dataset.id);
+    if (n) n.read = true; persistAll(); renderNotify();
+  }
+  else if (act === 'rename-ws') {
+    const w = state.workspaces.find(x=>x.id===el.dataset.id);
+    const name2 = w && prompt('工作區新名稱', w.name);
+    if (name2) { w.name = name2.trim(); persistAll(); renderAll(); }
+  }
+  else if (act === 'delete-ws') {
+    if (!confirm('刪除工作區？追蹤專案不會被刪除。')) return;
+    state.workspaces = state.workspaces.filter(x=>x.id!==el.dataset.id);
+    state.repos.forEach(r=>r.workspaceIds=(r.workspaceIds||[]).filter(id=>id!==el.dataset.id));
+    persistAll(); renderAll();
+  }
+});
+document.body.addEventListener('change', e => {
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  if (el.dataset.act === 'compare') {
+    const k = normalizeKey(el.dataset.repo);
+    if (el.checked) {
+      if (state.compareSet.size >= 5) { el.checked=false; banner('warn','比較最多 5 個專案。'); return; }
+      state.compareSet.add(k);
+    } else state.compareSet.delete(k);
+    renderAll();
+  }
+  if (el.dataset.act === 'ws-toggle') {
+    const r = state.repos.find(x=>x.fullName===state.drawerRepo);
+    if (r) {
+      r.workspaceIds = r.workspaceIds || [];
+      if (el.checked) { if (!r.workspaceIds.includes(el.dataset.id)) r.workspaceIds.push(el.dataset.id); }
+      else r.workspaceIds = r.workspaceIds.filter(id=>id!==el.dataset.id);
+      persistAll(); renderRepos();
+    }
+  }
+});
+window.addEventListener('offline', () => banner('warn','已離線，顯示快取資料，同步將保留原數值。'));
+window.addEventListener('online', () => banner('ok','已恢復連線。'));
+init();
+</script>
+</body>
+</html>
