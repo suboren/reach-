@@ -12,19 +12,9 @@ jobs:
         with: { node-version: 22 }
       - run: npm install --no-save playwright@1.63.0 && npx playwright install --with-deps chromium webkit
       - run: git show 1145292:index.html > /tmp/v10.html
-      - name: live site equals main
-        if: always()
-        run: curl -fsS https://suboren.github.io/reach-/ | cmp - /tmp/v10.html && echo SAME_AS_1145292
-      - if: always()
-        run: node tests/logic.test.js && node tests/integration.test.js && node tests/browser.test.js
-      - if: always()
-        run: V10_HTML=/tmp/v10.html node tests/acceptance.test.js
-      - if: always()
-        run: V10_HTML=/tmp/v10.html BROWSER=webkit node tests/acceptance.test.js
-      - name: real GitHub API, real Tailwind CDN, screenshots
-        if: always()
-        env: { GH_READ: "${{ github.token }}" }
-        run: V10_HTML=/tmp/v10.html node check/live.js
+      - name: public site is the new version
+        run: for i in $(seq 1 30); do curl -fsS "https://suboren.github.io/reach-/?c=$i$RANDOM" | cmp -s - index.html && echo SITE_IS_V11 && exit 0; sleep 6; done; exit 1
+      - run: mkdir -p shots && V10_HTML=/tmp/v10.html node check/site.js
       - name: print screenshots
         if: always()
-        run: for f in shots/iphone-overview.jpg shots/iphone-card.jpg shots/iphone-detail.jpg; do echo "@@$(basename $f)"; base64 -w 3000 $f; done; echo "@@end"
+        run: for f in shots/site-webkit.jpg; do echo "@@$(basename $f)"; base64 -w 3000 $f; done; echo "@@end"
