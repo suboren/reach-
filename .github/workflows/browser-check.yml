@@ -25,6 +25,6 @@ jobs:
         if: always()
         env: { GH_READ: "${{ github.token }}" }
         run: V10_HTML=/tmp/v10.html node check/live.js
-      - uses: actions/upload-artifact@v4
+      - name: print screenshots
         if: always()
-        with: { name: shots, path: shots, retention-days: 3 }
+        run: for f in shots/iphone-token-*.jpg shots/android-overview.jpg; do echo "@@$(basename $f)"; base64 -w 3000 $f; done; echo "@@end"

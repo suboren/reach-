@@ -5,12 +5,12 @@ fs.mkdirSync('shots',{recursive:true});const V11=fs.readFileSync(path.join(__dir
  let html=V11;const srv=http.createServer((q,s)=>{s.setHeader('Content-Type','text/html; charset=utf-8');s.end(html)});await new Promise(r=>srv.listen(0,'127.0.0.1',r));
  const url='http://127.0.0.1:'+srv.address().port+'/';let bad=0;
  const run=async(eng,name,auth)=>{
-  const b=await (eng==='webkit'?webkit:chromium).launch();const ctx=await b.newContext({...devices['iPhone 13'],...(eng==='chromium'?{defaultBrowserType:undefined}:{}),locale:'zh-TW',timezoneId:'Asia/Taipei',acceptDownloads:true});
+  const b=await (eng==='webkit'?webkit:chromium).launch();const ctx=await b.newContext({...devices['iPhone 13'],deviceScaleFactor:2,...(eng==='chromium'?{defaultBrowserType:undefined}:{}),locale:'zh-TW',timezoneId:'Asia/Taipei',acceptDownloads:true});
   const p=await ctx.newPage(),err=[],bads=[],api=[];p.on('pageerror',e=>err.push(String(e)));p.on('requestfailed',r=>bads.push(r.url()+' '+r.failure()?.errorText));
   p.on('response',r=>{if(r.url().includes('api.github.com'))api.push(r.status()+' '+new URL(r.url()).pathname+' '+r.headers()['x-ratelimit-resource']+' '+r.headers()['x-ratelimit-remaining']);});
   if(auth) await p.route('https://api.github.com/**',async r=>{const res=await r.fetch({headers:{...r.request().headers(),authorization:'Bearer '+process.env.GH_READ}});await r.fulfill({response:res});});
   const S=f=>p.evaluate(f),idle=()=>p.waitForFunction(()=>!state.syncing&&!state.pendingAdds,null,{timeout:60000});
-  const shot=n=>p.screenshot({path:`shots/${name}-${n}.png`});
+  const shot=n=>p.screenshot({path:`shots/${name}-${n}.jpg`,type:'jpeg',quality:72});
   const out={name};
   html=V10;await p.goto(url,{waitUntil:'networkidle'});
   await p.fill('#repoInput','openai/whisper');await p.click('#addForm [type=submit]');await p.waitForFunction(()=>state.repos[0]&&(state.repos[0].lastAttemptAt));await p.waitForTimeout(2500);
@@ -29,7 +29,7 @@ fs.mkdirSync('shots',{recursive:true});const V11=fs.readFileSync(path.join(__dir
   for(const c of [0,1,2]) await p.locator('#repoGrid [data-act=compare]').nth(c).check().catch(()=>{});
   const wide=async t=>S(()=>document.documentElement.scrollWidth-innerWidth).then(x=>{(out.overflow??={})[t]=x});
   await S(()=>{scrollTo(0,0);document.getElementById('banner').innerHTML&&0});
-  await shot('overview');await p.locator('#repoGrid').scrollIntoViewIfNeeded();await p.locator('#repoGrid article').first().screenshot({path:`shots/${name}-card.png`});
+  await shot('overview');await p.locator('#repoGrid').scrollIntoViewIfNeeded();await p.locator('#repoGrid article').first().screenshot({path:`shots/${name}-card.jpg`,type:'jpeg',quality:72});
   for(const t of ['overview','trends','compare','explore','notify','settings']){await p.click(`[data-tab="${t}"]`);await wide(t);await S(()=>scrollTo(0,0));await shot(t);}
   const [d]=await Promise.all([p.waitForEvent('download'),p.click('#exportJsonBtn')]);const bk=fs.readFileSync(await d.path(),'utf8');
   p.on('dialog',x=>x.type()==='confirm'&&x.message().includes('合併')?x.dismiss():x.accept());
