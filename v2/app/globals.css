@@ -1,0 +1,32 @@
+@import 'tailwindcss';
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+:root {
+  color-scheme: light;
+  --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --line: #e2e8f0; --line-strong: #cbd5e1;
+  --ink: #0f172a; --muted: #56647a; --brand: #4f46e5; --brand-ink: #4338ca; --danger: #b91c1c;
+  --live: #047857; --live-bg: #ecfdf5; --cache: #a34a07; --cache-bg: #fffbeb; --import: #6d28d9; --import-bg: #f5f3ff;
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600; --series-5: #ee7fac;
+}
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #020617; --surface: #0f172a; --surface-2: #1e293b; --line: #1e293b; --line-strong: #334155;
+  --ink: #f1f5f9; --muted: #9aa8bc; --brand: #4f46e5; --brand-ink: #a5b4fc; --danger: #fca5a5;
+  --live: #6ee7b7; --live-bg: #022c22; --cache: #fcd34d; --cache-bg: #2a1a02; --import: #c4b5fd; --import-bg: #1e1033;
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05; --series-5: #e24d8b;
+}
+@theme inline {
+  --color-bg: var(--bg); --color-surface: var(--surface); --color-surface-2: var(--surface-2); --color-line: var(--line); --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink); --color-muted: var(--muted); --color-brand: var(--brand); --color-brand-ink: var(--brand-ink); --color-danger: var(--danger);
+  --color-live: var(--live); --color-live-bg: var(--live-bg); --color-cache: var(--cache); --color-cache-bg: var(--cache-bg); --color-import: var(--import); --color-import-bg: var(--import-bg);
+  --font-sans: system-ui, -apple-system, 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@layer base {
+  body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); -webkit-text-size-adjust: 100%; }
+  button, label, select, summary { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--brand-ink); outline-offset: 2px; }
+}
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0s !important; transition-duration: 0s !important; } }
+@keyframes sheet-in { from { transform: translateX(100%); } }
+.sheet { animation: sheet-in 0.2s ease-out; }
