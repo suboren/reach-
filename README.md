@@ -73,19 +73,27 @@ AI Release 摘要、AI 專案分析、GitHub OAuth/私人 repo、跨裝置雲端
 ---
 
 ## V1.1 Debug Edition (2026-12-29)
-本 ZIP 為原 main 的離線修正版。V1.0 說明供歷史參考；以本節及 V1.1 SPEC 為準。
-- 52/52 純函式回歸測試、13/13 mock 整合測試實際通過。
-- 瀏覽器 Playwright 腳本已附，環境缺少 Chromium，尚待實際執行。API 測試均為模擬，不是假冒真實網站數據。
-- 使用新 key repopulse.v1.1.state 儲存 envelope，舊 key 不刪。匯出格式 v2；可驗證並匯入完整 v1 備份，但舊快照無逐欄來源的 Issues/PRs 會置空。
-- 執行前先備份舊網站資料；不上線、不改主分支。V1.1 不新增後端、外部通知、AI 功能。
+V1.0 說明供歷史參考；與本節不同的地方以本節為準。V1.1 不新增後端、外部通知或 AI 功能。
 
+- 新資料存在 `repopulse.v1.1.state`。第一次開啟會帶入 V1.0 的資料，舊 key 不改也不刪，所以可以退回 V1.0；但 V1.1 之後的新資料不會寫回 V1.0。
+- 匯出格式為 schemaVersion 2，也能匯入欄位完整的 V1.0 備份。V1.0 快照沒有逐欄來源，其中的 Issues/PRs 會留空。
+- 成長率只用接近目標日期的快照；健康分需要足夠資料。資料不夠時顯示「資料不足」，不估算。
+
+在 V1.1 修正版上另外修了 5 個問題：
+1. V1.0 專案更名後留下的重複項目會讓整份舊清單讀不進來。現在會合併；少數壞掉的項目只略過該筆並提示。
+2. 新增專案時 Release 沒讀到，下次同步會把舊版誤報成「新 Release」。
+3. 合併匯入較舊的備份，會用舊數字或示範資料蓋掉較新的真實資料。
+4. 詳情開著時若剛好同步，新加的標籤會遺失；關掉的詳情會自己再打開。
+5. 匯入失敗或取消後，再選同一個檔案沒有反應。
+
+### 測試
 ```bash
 node tests/logic.test.js
 node tests/integration.test.js
-# Browser suite, in a machine with Chromium runtime:
-npm install --no-save playwright
-npx playwright install chromium
+npm install --no-save playwright && npx playwright install chromium webkit
 node tests/browser.test.js
-# launch locally
-python3 -m http.server 8000
+node tests/acceptance.test.js                  # 手機尺寸，從畫面實際操作
+BROWSER=webkit node tests/acceptance.test.js   # Safari 核心
+# 從 V1.0 真正升級：
+git show 1145292:index.html > /tmp/v10.html && V10_HTML=/tmp/v10.html node tests/acceptance.test.js
 ```

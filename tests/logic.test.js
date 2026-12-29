@@ -96,6 +96,19 @@ eq('rate primary honor reset',L.rateLimitWait(403,0,null,now+7200000,'',now),720
 eq('rename migration',L.migrateSnapshots([{repositoryId:'A/B',capturedAt:'2026-12-14T00:00:00Z',source:'live',stars:10}],'a/b','C/D')[0].repositoryId,'C/D');
 eq('case insensitive lookup',L.snapshotsFor([{repositoryId:'A/B'}],{fullName:'a/b'}).length,1);
 
+// 升級 V1.0 舊資料、合併匯入
+const old1=Object.assign(mkRepo('a/old'),{pinned:true,tags:['x'],lastSuccessfulSyncAt:'2026-12-01T00:00:00Z'}), new1=Object.assign(mkRepo('a/new'),{tags:['y'],lastSuccessfulSyncAt:'2026-12-14T00:00:00Z'});
+const mig=L.migrateLegacy({repos:[old1,new1,{fullName:'bad'},{fullName:'e/f',tags:['t',1]}],snapshots:[{repositoryId:'a/old',capturedAt:'2026-12-01T00:00:00Z',source:'live',stars:5},{capturedAt:'壞'}],workspaces:[{id:'w',name:'n'},{id:'w',name:'dup'}],notifications:'壞',prefs:{sort:'name',autoSyncMin:7}});
+eq('migrate merges renamed duplicate',mig.data.repos.map(r=>[r.fullName,r.pinned,r.tags]),[['a/new',true,['y','x']],['e/f',false,['t']]]);
+eq('migrate history follows rename',mig.data.snapshots.map(s=>s.repositoryId),['a/new']);
+eq('migrate drops only bad items',[mig.dropped,mig.data.workspaces.length,mig.data.notifications.length,mig.data.prefs],[4,1,0,{sort:'name'}]);
+eq('migrate result is valid',L.validateBackup(mig.data),null);
+const demo=Object.assign(mkRepo('a/new'),{isDemo:true});
+eq('import keeps newer data',L.mergeImportedRepos([new1],[Object.assign(mkRepo('a/new'),{lastSuccessfulSyncAt:'2026-12-01T00:00:00Z',language:'old'})])[0].language,null);
+eq('import takes newer data',L.mergeImportedRepos([Object.assign(mkRepo('a/new'),{tags:['我的']})],[Object.assign({},new1,{language:'new'})]).map(r=>[r.language,r.tags]),[['new',['我的']]]);
+eq('import demo never replaces real',L.mergeImportedRepos([mkRepo('a/new')],[demo])[0].isDemo,false);
+eq('import real replaces demo',L.mergeImportedRepos([demo],[new1]).map(r=>[r.isDemo,r.tags]),[[false,['y']]]);
+
 fs.unlinkSync(tmp);
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

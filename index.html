@@ -435,6 +435,54 @@ function validateBackup(obj) {
   if(!validPrefs(obj.prefs)) return '偏好設定無效';
   return null;
 }
+function emptyRepo(fullName) {
+  return { id:fullName, fullName, description:null, language:null,
+    htmlUrl:'https://github.com/'+fullName, license:null, archived:false,
+    pushedAt:null, createdAt:null, pinned:false, favorite:false, tags:[], workspaceIds:[],
+    stars:metric(null), forks:metric(null), openIssues:metric(null), openPRs:metric(null),
+    latestRelease:metric(null), recentActivity:metric(null),
+    lastAttemptAt:null, lastSuccessfulSyncAt:null, isDemo:false };
+}
+// V1.0 舊資料遷移：可用的全部帶入；壞掉的個別略過，不因一筆錯誤鎖住整份清單。
+// V1.0 更名後會留下同 GitHub ID 的重複專案，在這裡合併（資料取最近同步的，標記取聯集）。
+function migrateLegacy(old) {
+  let dropped=0;
+  const strings=v=>Array.isArray(v)?v.filter(x=>typeof x==='string'):[];
+  const keep=(list,ok)=>{const l=Array.isArray(list)?list:[],good=l.filter(ok);dropped+=l.length-good.length;return good;};
+  const okIn=key=>v=>validateBackup({schemaVersion:2,repos:[],[key]:[v]})===null;
+  let snapshots=dedupeSnapshots(keep(old.snapshots,s=>validSnapshot(s)));
+  let repos=[];
+  keep(old.repos,r=>r&&typeof r.fullName==='string'&&!!parseOwnerRepo(r.fullName)).forEach(raw=>{
+    let r=raw;
+    if(!validRepo(r)) {
+      dropped++;
+      r=Object.assign(emptyRepo(parseOwnerRepo(raw.fullName)),{pinned:raw.pinned===true,favorite:raw.favorite===true,tags:strings(raw.tags),workspaceIds:strings(raw.workspaceIds)});
+    }
+    const i=repos.findIndex(x=>normalizeKey(x.fullName)===normalizeKey(r.fullName)||(typeof r.id==='number'&&x.id===r.id));
+    if(i<0) {repos.push(r);return;}
+    const pair=keepNewer(repos[i],r)?[repos[i],r]:[r,repos[i]], win=pair[0], lose=pair[1];
+    snapshots=migrateSnapshots(snapshots,lose.fullName,win.fullName);
+    repos[i]=Object.assign({},win,{pinned:win.pinned||lose.pinned,favorite:win.favorite||lose.favorite,
+      tags:[...new Set([...win.tags,...lose.tags])],workspaceIds:[...new Set([...win.workspaceIds,...lose.workspaceIds])]});
+  });
+  const seen=new Set();
+  const workspaces=keep(old.workspaces,okIn('workspaces')).filter(w=>!seen.has(w.id)&&seen.add(w.id));
+  const notifications=keep(old.notifications,okIn('notifications'));
+  const prefs={}, p=old.prefs&&typeof old.prefs==='object'?old.prefs:{};
+  Object.keys(p).forEach(k=>{if(validPrefs({[k]:p[k]})) prefs[k]=p[k]; else dropped++;});
+  return {data:{schemaVersion:2,repos,snapshots,workspaces,notifications,prefs},dropped};
+}
+// a、b 為同一專案的兩份資料：a 是否該留下（真實優先於示範，其次較近一次成功同步）
+function keepNewer(a,b) {
+  if(a.isDemo!==b.isDemo) return b.isDemo;
+  return (Date.parse(a.lastSuccessfulSyncAt)||0)>=(Date.parse(b.lastSuccessfulSyncAt)||0);
+}
+// 合併匯入：備份比現有資料舊時保留現有的，不讓舊數字或示範資料蓋掉較新的真實資料
+function mergeImportedRepos(current, incoming) {
+  const at=(list,r)=>list.find(x=>normalizeKey(x.fullName)===normalizeKey(r.fullName));
+  const use=incoming.filter(r=>{const c=at(current,r);return !c||!keepNewer(c,r);});
+  return mergeRepoLists(current.filter(c=>{const r=c.isDemo&&at(use,c);return !(r&&!r.isDemo);}),use,[]);
+}
 function formatNum(n) {
   if (typeof n !== 'number' || !isFinite(n)) return '未知';
   if (Math.abs(n) >= 1000) return (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(/\.0$/, '') + 'k';
@@ -443,7 +491,7 @@ function formatNum(n) {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { escapeHtml, safeUrl, parseOwnerRepo, normalizeKey, metric, splitIssues,
     growth, baselineSnapshot, dedupeSnapshots, mergeRepoUpdate, mergeRepoLists,
-    csvCell, toCsv, renderMarkdownSafe, healthScore, validateBackup, formatNum, validSnapshot, freshSnapshot, rateLimitWait, syncCompleteness, migrateSnapshots, snapshotsFor };
+    csvCell, toCsv, renderMarkdownSafe, healthScore, validateBackup, formatNum, validSnapshot, freshSnapshot, rateLimitWait, syncCompleteness, migrateSnapshots, snapshotsFor, emptyRepo, migrateLegacy, mergeImportedRepos };
 }
 /*LOGIC_END*/
 </script>
@@ -516,14 +564,6 @@ function demoRepos() {
     mk('microsoft/vscode','示範：程式碼編輯器（數字為示範）','TypeScript',165000,29000,8000,900,'1.95.0'),
     mk('pytorch/pytorch','示範：深度學習框架（數字為示範）','Python',82000,22000,15000,2000,'v2.5.0'),
   ];
-}
-function emptyRepo(fullName) {
-  return { id:fullName, fullName, description:null, language:null,
-    htmlUrl:'https://github.com/'+fullName, license:null, archived:false,
-    pushedAt:null, createdAt:null, pinned:false, favorite:false, tags:[], workspaceIds:[],
-    stars:metric(null), forks:metric(null), openIssues:metric(null), openPRs:metric(null),
-    latestRelease:metric(null), recentActivity:metric(null),
-    lastAttemptAt:null, lastSuccessfulSyncAt:null, isDemo:false };
 }
 
 // ===== GitHub API（逾時、額度、退避）=====
@@ -620,7 +660,7 @@ async function fetchRepoLive(existing, active=()=>true) {
       prerelease:!!rel.prerelease },'live','ok',nowIso());
   } catch(e) {
     if (e.status === 404) repo.latestRelease = metric(null,'live','not_applicable',t,'無正式 Release');
-    else if (existing.latestRelease && existing.latestRelease.value)
+    else if (existing.latestRelease && ['live','cache'].includes(existing.latestRelease.source))
       repo.latestRelease = metric(existing.latestRelease.value,'cache','stale',existing.latestRelease.fetchedAt,e.message);
     else repo.latestRelease = metric(null,'unknown','error',null,e.message);
   }
@@ -640,7 +680,7 @@ function markStale(repo, errMsg) {
   ['stars','forks','openIssues','openPRs','latestRelease','recentActivity'].forEach(k => {
     const m = repo[k];
     if (m && m.source === 'live') r[k] = metric(m.value,'cache','stale',m.fetchedAt,errMsg);
-    else if (m && m.value === null) r[k] = metric(null,'unknown','error',null,errMsg);
+    else if (m && m.value === null && m.source !== 'cache') r[k] = metric(null,'unknown','error',null,errMsg);
   });
   return r;
 }
@@ -675,7 +715,8 @@ function checkNotifications(before, after) {
   if (!before || after.isDemo) return;
   const oldTag = before.latestRelease && before.latestRelease.value && before.latestRelease.value.tagName;
   const newTag = after.latestRelease && after.latestRelease.value && after.latestRelease.value.tagName;
-  if (newTag && before.latestRelease?.status!=='unavailable' && after.latestRelease.source==='live' && newTag!==oldTag)
+  // 之前要真的讀到過（含「確認沒有」），從未成功讀取的不算新版
+  if (newTag && ['live','cache'].includes(before.latestRelease?.source) && after.latestRelease.source==='live' && newTag!==oldTag)
     notify('新 Release：' + after.fullName, '版本 ' + newTag, after.fullName, 'release|'+after.id+'|'+newTag);
   if (!before.archived && after.archived)
     notify('專案已封存：' + after.fullName, 'GitHub 顯示此專案已 archived', after.fullName);
@@ -983,7 +1024,10 @@ function openDrawer(fullName) {
   $('closeDrawerBtn').focus();
   const tagInput = $('tagInput');
   if (tagInput) tagInput.addEventListener('change', () => {
-    r.tags = tagInput.value.split(',').map(s=>s.trim()).filter(Boolean);
+    // 同步會換掉專案物件，要找目前那一份來改
+    const cur = state.repos.find(x=>x===r || normalizeKey(x.fullName)===normalizeKey(r.fullName) || (typeof r.id==='number' && x.id===r.id));
+    if (!cur) return;
+    cur.tags = tagInput.value.split(',').map(s=>s.trim()).filter(Boolean);
     persistAll(); renderAll();
   });
 }
@@ -1100,13 +1144,18 @@ function init() {
     let saved;
     if(raw!==null) saved=JSON.parse(raw);
     else {
-      const get=(k,f)=>{const raw=localStorage.getItem(k);return raw===null?f:JSON.parse(raw);};
-      let repos=get(LS.repos,null);
+      let broken=0;
+      const get=(k,f)=>{const v=localStorage.getItem(k);if(v===null) return f;try{return JSON.parse(v);}catch(e){broken++;return f;}};
+      const rawRepos=localStorage.getItem(LS.repos);
+      let repos=rawRepos===null?null:JSON.parse(rawRepos); // 清單本身損毀 → 停止，不當成空清單
       if(repos===null) {
         const old=get('repopulse_repos',[]);
         repos=Array.isArray(old)?old.map(r=>parseOwnerRepo(r?.fullName)).filter(Boolean).map(emptyRepo):[];
       }
-      saved={schemaVersion:1,repos,snapshots:get(LS.snapshots,[]),workspaces:get(LS.workspaces,[]),notifications:get(LS.notifications,[]),prefs:get(LS.prefs,{})};
+      if(!Array.isArray(repos)) throw Error('清單格式錯誤');
+      const m=migrateLegacy({repos,snapshots:get(LS.snapshots,[]),workspaces:get(LS.workspaces,[]),notifications:get(LS.notifications,[]),prefs:get(LS.prefs,{})});
+      saved=m.data; broken+=m.dropped;
+      if(broken) banner('warn','舊資料已帶入，其中 '+broken+' 筆內容有誤，已略過或改為未知；V1.0 的原始資料仍保留在這台裝置。');
     }
     const err=validateBackup(saved); if(err) throw Error(err);
     state.repos=saved.repos; state.snapshots=dedupeSnapshots(saved.snapshots||[]);
@@ -1181,8 +1230,8 @@ $('exportCompareBtn').addEventListener('click', () => {
 });
 $('importJsonInput').addEventListener('change', async e => {
   const file = e.target.files[0]; if (!file) return;
-  if (file.size > 5*1024*1024) { banner('error','備份檔過大（上限 5MB）。'); return; }
   try {
+    if (file.size > 5*1024*1024) { banner('error','備份檔過大（上限 5MB）。'); return; }
     const obj = JSON.parse(await file.text());
     const err = validateBackup(obj);
     if (err) { banner('error','匯入失敗：'+err); return; }
@@ -1190,7 +1239,7 @@ $('importJsonInput').addEventListener('change', async e => {
     if(!mode && !confirm('確定取代現有清單與設定？請先備份。')) return;
     // All structure checks happen before mutation.
     const next={
-      repos:mode?mergeRepoLists(state.repos,obj.repos,[]):obj.repos,
+      repos:mode?mergeImportedRepos(state.repos,obj.repos):obj.repos,
       snapshots:dedupeSnapshots(mode?state.snapshots.concat(obj.snapshots||[]):obj.snapshots||[]),
       workspaces:mode?[...new Map([...state.workspaces,...(obj.workspaces||[])].map(w=>[w.id,w])).values()]:(obj.workspaces||[]),
       notifications:mode?[...new Map([...state.notifications,...(obj.notifications||[])].map(n=>[n.dedupeKey,n])).values()]:(obj.notifications||[]),
@@ -1201,7 +1250,7 @@ $('importJsonInput').addEventListener('change', async e => {
     state.syncSeq++; Object.assign(state,next); state.compareSet.clear(); state.storageBlocked=false;
     const saved=persistAll(); applyPrefControls(); renderAll(); setupAutoSync(); banner(saved?'ok':'warn',saved?'備份匯入完成。':'備份已載入記憶體，但本機儲存失敗。');
   } catch(err) { banner('error','匯入失敗：檔案不是有效 JSON。'); }
-  e.target.value = '';
+  finally { e.target.value = ''; } // 失敗或取消後，同一個檔案可以再選一次
 });
 $('workspaceForm').addEventListener('submit', e => {
   e.preventDefault();
@@ -1224,7 +1273,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(
 $('drawerRemoveBtn').addEventListener('click', () => { if (state.drawerRepo) removeRepo(state.drawerRepo); });
 $('drawerSyncBtn').addEventListener('click', () => {
   const r = state.repos.find(x=>x.fullName===state.drawerRepo);
-  if (r) syncRepos([r], '單一同步').then(()=>openDrawer(r.fullName));
+  if (r) syncRepos([r], '單一同步').then(()=>{ if (state.drawerRepo) openDrawer(state.drawerRepo); });
 });
 document.body.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
