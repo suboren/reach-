@@ -1,0 +1,30 @@
+name: v1.1 browser check
+on: { push: { branches: [v1.1-browser-check] } }
+permissions: { contents: read }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-save playwright@1.63.0 && npx playwright install --with-deps chromium webkit
+      - run: git show 1145292:index.html > /tmp/v10.html
+      - name: live site equals main
+        if: always()
+        run: curl -fsS https://suboren.github.io/reach-/ | cmp - /tmp/v10.html && echo SAME_AS_1145292
+      - if: always()
+        run: node tests/logic.test.js && node tests/integration.test.js && node tests/browser.test.js
+      - if: always()
+        run: V10_HTML=/tmp/v10.html node tests/acceptance.test.js
+      - if: always()
+        run: V10_HTML=/tmp/v10.html BROWSER=webkit node tests/acceptance.test.js
+      - name: real GitHub API, real Tailwind CDN, screenshots
+        if: always()
+        env: { GH_READ: "${{ github.token }}" }
+        run: V10_HTML=/tmp/v10.html node check/live.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: shots, retention-days: 3 }
