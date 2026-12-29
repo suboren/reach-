@@ -408,7 +408,7 @@ end $$;
 create function public.rp_import_commit(p_owner uuid, p_job uuid) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
-  j public.import_jobs%rowtype; i public.import_items%rowtype; r public.tracked_repos%rowtype; v jsonb; s jsonb; w text;
+  j public.import_jobs%rowtype; i public.import_items%rowtype; r public.tracked_repos%rowtype; v jsonb; w text;
   v_ws uuid; v_rows int; v_left int; v_metrics jsonb; k text;
   n_repos int := 0; n_merged int := 0; n_snaps int := 0; n_dup int := 0; n_ws int := 0; n_notes int := 0; n_prefs int := 0;
 begin
@@ -455,15 +455,14 @@ begin
     end loop;
     update public.tracked_repos set current_metrics = v_metrics where id = r.id;
 
-    for s in select * from jsonb_array_elements(i.payload->'snapshots') loop
-      insert into public.repo_snapshots (owner_id, repo_id, origin, import_job_id, captured_at, stars, forks, open_issues, open_prs, metrics)
-      select p_owner, r.id, 'import', p_job, (s->>'capturedAt')::timestamptz, (s->>'stars')::bigint, (s->>'forks')::bigint,
-        (s->>'openIssues')::bigint, (s->>'openPRs')::bigint, jsonb_build_object('claimedSources', coalesce(s->'fieldSources', '{}'))
-      where not exists (select 1 from public.repo_snapshots x where x.repo_id = r.id and x.captured_at = (s->>'capturedAt')::timestamptz)
+    insert into public.repo_snapshots (owner_id, repo_id, origin, import_job_id, captured_at, stars, forks, open_issues, open_prs, metrics)
+      select p_owner, r.id, 'import', p_job, (e->>'capturedAt')::timestamptz, (e->>'stars')::bigint, (e->>'forks')::bigint,
+        (e->>'openIssues')::bigint, (e->>'openPRs')::bigint, jsonb_build_object('claimedSources', coalesce(e->'fieldSources', '{}'))
+      from jsonb_array_elements(i.payload->'snapshots') e
+      where not exists (select 1 from public.repo_snapshots x where x.repo_id = r.id and x.captured_at = (e->>'capturedAt')::timestamptz)
       on conflict do nothing;
-      get diagnostics v_rows = row_count;
-      n_snaps := n_snaps + v_rows; n_dup := n_dup + 1 - v_rows;
-    end loop;
+    get diagnostics v_rows = row_count;
+    n_snaps := n_snaps + v_rows; n_dup := n_dup + jsonb_array_length(i.payload->'snapshots') - v_rows;
 
     for w in select jsonb_array_elements_text(i.payload->'workspaceKeys') loop
       insert into public.workspace_repos (owner_id, workspace_id, repo_id)

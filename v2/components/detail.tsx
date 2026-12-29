@@ -16,13 +16,19 @@ export function Detail() {
   return (
     <Sheet open={!!s.detail} onClose={() => s.open(null)} title={r?.fullName ?? '專案詳情'} subtitle={r?.description ?? undefined}
       footer={r && <><Button disabled={!!s.progress} onClick={() => s.sync([r], r.fullName)}>同步這個專案</Button><LinkButton href={`https://github.com/${r.fullName}`} target="_blank" rel="noopener noreferrer">在 GitHub 開啟</LinkButton></>}>
-      {error ? <p className="text-sm text-danger">{error}</p> : !r ? <Loading /> : <Body r={r} />}
+      {error ? <p className="text-sm text-danger">{error}</p> : !r ? <Loading /> : <Body key={r.id} r={r} />}
     </Sheet>
   );
 }
 function Body({ r }: { r: Full }) {
   const s = useStore(), h = healthOf(r), rel = r.metrics.latestRelease, events = r.metrics.recentActivity;
   const [tags, setTags] = useState(r.tags.join(', ')), [readme, setReadme] = useState(false);
+  // 先顯示勾選結果再存檔；存檔失敗會跳訊息並回到原本的樣子。
+  const [draft, setDraft] = useState<string[] | null>(null), mine = draft ?? r.workspaceIds;
+  const join = async (id: string, on: boolean) => {
+    const next = on ? [...mine, id] : mine.filter((x) => x !== id);
+    setDraft(next); await s.patch(r.id, { workspaceIds: next }); setDraft((d) => (d === next ? null : d));
+  };
   const stat = (k: CountKey, label: string) => (
     <div className="rounded-xl border border-line p-3"><p className="text-[13px] text-muted">{label}</p><p className="text-xl font-bold tabular-nums">{r.metrics[k]?.value?.toLocaleString('en-US') ?? '未知'}</p><SourceBadge m={r.metrics[k]} /></div>
   );
@@ -39,7 +45,7 @@ function Body({ r }: { r: Full }) {
           <Input className="min-w-0 flex-1" value={tags} onChange={(e) => setTags(e.target.value)} aria-label="標籤，用逗號分開" placeholder="用逗號分開" /><Button type="submit">儲存標籤</Button>
         </form>
         {s.workspaces.length ? <div className="flex flex-wrap gap-x-4 gap-y-1">{s.workspaces.map((w) => (
-          <label key={w.id} className="flex min-h-9 items-center gap-2 text-sm"><Checkbox checked={r.workspaceIds.includes(w.id)} onChange={(e) => s.patch(r.id, { workspaceIds: e.target.checked ? [...r.workspaceIds, w.id] : r.workspaceIds.filter((x) => x !== w.id) })} />{w.name}</label>
+          <label key={w.id} className="flex min-h-9 items-center gap-2 text-sm"><Checkbox checked={mine.includes(w.id)} onChange={(e) => join(w.id, e.target.checked)} />{w.name}</label>
         ))}</div> : <Hint>還沒有工作區，可以到「工作區 / 設定」建立。</Hint>}
       </section>
       <section className="space-y-2"><div className="flex flex-wrap items-center gap-2"><Title>最新正式版</Title><SourceBadge m={rel} /></div>

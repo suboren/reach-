@@ -125,7 +125,7 @@ function Shell({ name }: { name: string | null }) {
             : s.loading ? <Loading label="讀取你的清單" /> : <Page />}
         </main>
       </div>
-      <Detail key={s.detail ?? 'none'} />
+      <Detail />
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[60] flex flex-col items-center gap-2 p-4" aria-live="polite">
         {s.toasts.map((t) => (
           <div key={t.id} role={t.tone === 'error' ? 'alert' : 'status'} className="pointer-events-auto flex w-full max-w-lg items-start gap-2.5 rounded-xl border border-line-strong bg-surface p-3 text-sm shadow-lg">

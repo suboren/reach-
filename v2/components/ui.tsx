@@ -6,6 +6,7 @@ import { clsx } from 'clsx';
 import type { ClassValue } from 'clsx';
 import { X } from 'lucide-react';
 import { Dialog } from 'radix-ui';
+import { useRef } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
 import { twMerge } from 'tailwind-merge';
 import type { Metric } from '../lib/domain';
@@ -58,11 +59,13 @@ const REASONS: Record<string, string> = {
 export const reasonText = (r: string | null | undefined) => (r ? REASONS[r] ?? r : '');
 
 export function Sheet({ open, onClose, title, subtitle, children, footer }: { open: boolean; onClose: () => void; title: ReactNode; subtitle?: ReactNode; children: ReactNode; footer?: ReactNode }) {
+  const opener = useRef<HTMLElement | null>(null); // 關閉後把焦點還給原本按的那顆按鈕
   return (
     <Dialog.Root open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-slate-950/60" />
-        <Dialog.Content className="sheet fixed inset-y-0 right-0 z-50 flex w-full flex-col bg-surface shadow-xl sm:w-[540px]">
+        <Dialog.Content onOpenAutoFocus={() => { opener.current = document.activeElement as HTMLElement | null; }} onCloseAutoFocus={() => opener.current?.focus()}
+          className="sheet fixed inset-y-0 right-0 z-50 flex w-full flex-col bg-surface shadow-xl sm:w-[540px]">
           <header className="flex items-start gap-2 border-b border-line p-4">
             <div className="min-w-0 flex-1">
               <Dialog.Title className="font-mono font-bold break-all">{title}</Dialog.Title>

@@ -189,7 +189,7 @@ test('工作區：改名、刪除不影響專案；標籤規則', async () => {
   assert.deepEqual((await c.get('/api/workspaces')).body.workspaces.map((w: { name: string; repoCount: number }) => [w.name, w.repoCount]), [['AI', 1]]);
   await c.patch(`/api/workspaces/${ws}`, { name: '研究' }); assert.equal((await c.post('/api/workspaces', { name: '  ' })).status, 400);
   await c.del(`/api/workspaces/${ws}`); const [r] = await c.repos(); assert.deepEqual(r.workspaceIds, []); assert.equal(r.tags.length, 1);
-  for (const bad of [{ tags: Array(21).fill(0).map(String) }, { tags: 'x' }, { favorite: 1 }, { nope: 1 }, {}]) assert.equal((await c.patch(`/api/repos/${id}`, bad)).status, 400, JSON.stringify(bad));
+  for (const bad of [{ tags: Array.from({ length: 21 }, (_, i) => String(i)) }, { tags: 'x' }, { favorite: 1 }, { nope: 1 }, {}]) assert.equal((await c.patch(`/api/repos/${id}`, bad)).status, 400, JSON.stringify(bad));
 });
 test('探索、README、偏好設定', async () => {
   await github({ repos: [repo(1, 'a/one', { readme: '# 標題' }), repo(2, 'p/secret', { private: true, stars: 999 })] });

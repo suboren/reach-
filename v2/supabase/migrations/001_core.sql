@@ -90,7 +90,8 @@ create table public.repo_snapshots (
   foreign key (owner_id, repo_id) references public.tracked_repos (owner_id, id) on delete cascade,
   foreign key (owner_id, import_job_id) references public.import_jobs (owner_id, id) on delete cascade
 );
-create index repo_snapshots_time on public.repo_snapshots (owner_id, repo_id, captured_at desc);
+create index repo_snapshots_time on public.repo_snapshots (repo_id, captured_at desc);
+create index repo_snapshots_owner on public.repo_snapshots (owner_id, id);
 create unique index repo_snapshots_import_once on public.repo_snapshots (repo_id, captured_at) where origin = 'import';
 
 create table public.workspaces (
