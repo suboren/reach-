@@ -1,0 +1,71 @@
+# RepoPulse V2 自動測試。只讀程式碼，不部署，不需要任何金鑰。
+name: v2
+on:
+  push:
+    branches: [v2-fullstack]
+  pull_request:
+    paths: ['v2/**', '.github/workflows/v2.yml']
+permissions:
+  contents: read
+concurrency:
+  group: v2-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    working-directory: v2
+env:
+  DO_NOT_TRACK: '1'
+  NEXT_TELEMETRY_DISABLED: '1'
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22, cache: npm, cache-dependency-path: v2/package-lock.json }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm audit --audit-level=moderate
+      - run: npm run build
+      - name: 前端檔案裡沒有伺服器設定
+        run: "! grep -rlE 'SERVICE_ROLE|sb_secret_|GITHUB_CLIENT_SECRET|ALLOWED_USER_IDS' .next/static"
+      - run: npm sbom --sbom-format cyclonedx > sbom.json
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: sbom, path: v2/sbom.json, retention-days: 30 }
+  full:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22, cache: npm, cache-dependency-path: v2/package-lock.json }
+      - run: npm ci
+      - name: 啟動本機 Supabase，套用資料庫 migrations
+        run: . scripts/local-env.sh && npx supabase start
+      - run: bash scripts/restart-test.sh
+      - run: npm run test:integration
+      - run: bash scripts/e2e-docker.sh app
+      - name: 向真的 GitHub 查公開專案
+        env:
+          REAL_GITHUB: '1'
+          SHOTS: ${{ github.workspace }}/v2/shots
+          GITHUB_TOKEN: ${{ github.token }}
+          # 用這次執行的暫時權杖讀公開資料，走和 OAuth App 相同的路徑。
+          GITHUB_CLIENT_ID: x-access-token
+          GITHUB_CLIENT_SECRET: ${{ github.token }}
+        run: |
+          mkdir -p shots
+          node -e "import('./tests/integration/kit.ts').then((k) => k.clean())"
+          bash scripts/restart-test.sh --no-build
+          npm run test:live | tee shots/live.txt
+          bash scripts/e2e-docker.sh --project=iphone --project=desktop live
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with: { name: results, path: "v2/shots\nv2/test-results", retention-days: 14, if-no-files-found: ignore }
+      - if: failure()
+        run: tail -50 /tmp/serve.log

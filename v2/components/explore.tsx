@@ -36,7 +36,7 @@ export function Explore() {
           <li key={it.githubId} className="flex gap-3 py-3"><span className="w-6 shrink-0 text-right text-sm text-muted tabular-nums">{(res.page - 1) * 20 + i + 1}</span>
             <div className="min-w-0 flex-1"><a className="font-mono text-sm font-semibold break-all hover:text-brand-ink" href={`https://github.com/${it.fullName}`} target="_blank" rel="noopener noreferrer">{it.fullName}</a>
               <p className="line-clamp-2 text-sm text-muted">{it.description}</p><p className="text-[12px] text-muted">{formatNum(it.stars)} Stars · {it.language ?? '語言未知'} · 建立於 {new Date(it.createdAt).toLocaleDateString('zh-TW')}</p></div>
-            <Button size="sm" disabled={have || adding !== null} onClick={async () => { setAdding(it.githubId); await add(it.fullName); setAdding(null); }}>{have ? '已追蹤' : adding === it.githubId ? '加入中…' : '追蹤'}</Button></li>); })}</ol>
+            <Button size="sm" className="shrink-0 self-start" disabled={have || adding !== null} onClick={async () => { setAdding(it.githubId); await add(it.fullName); setAdding(null); }}>{have ? '已追蹤' : adding === it.githubId ? '加入中…' : '追蹤'}</Button></li>); })}</ol>
         {last > 1 && <div className="flex items-center justify-center gap-3 text-sm"><Button size="sm" disabled={busy || res.page <= 1} onClick={() => go(asked, res.page - 1)}>上一頁</Button>第 {res.page} / {last} 頁<Button size="sm" disabled={busy || res.page >= last} onClick={() => go(asked, res.page + 1)}>下一頁</Button></div>}
       </>}
     </Card>

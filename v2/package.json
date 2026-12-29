@@ -13,8 +13,9 @@
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "node --test 'tests/unit/*.test.ts'",
-    "test:sql": "node --test 'tests/sql/*.test.ts'",
     "test:integration": "node --test --test-concurrency=1 'tests/integration/*.test.ts'",
+    "test:live": "node --test 'tests/live/*.test.ts'",
+    "test:restore": "bash scripts/restore-drill.sh",
     "test:e2e": "playwright test"
   },
   "dependencies": {

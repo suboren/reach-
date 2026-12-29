@@ -23,7 +23,7 @@ export default function Chart({ series, label }: { series: Series[]; label: stri
         tooltip: { trigger: 'axis', confine: true, backgroundColor: v('--surface'), borderColor: v('--line-strong'), textStyle: { color: v('--ink'), fontSize: 13 }, axisPointer: { lineStyle: { color: v('--line-strong') } },
           valueFormatter: (x: unknown) => (typeof x === 'number' ? x.toLocaleString('en-US') : '沒有資料') },
         xAxis: { type: 'time', axisLine: { lineStyle: { color: v('--line-strong') } }, axisTick: { show: false }, axisLabel: { color: v('--muted'), hideOverlap: true, formatter: { year: '{yyyy}', month: '{M}/{d}', day: '{M}/{d}', hour: '{HH}:{mm}', minute: '{HH}:{mm}' } }, splitLine: { show: false } },
-        yAxis: { type: 'value', min: Math.max(0, min - pad), max: max + pad, minInterval: 1, splitNumber: 4, axisLabel: { color: v('--muted'), formatter: (n: number) => (max - min >= 1000 || max < 1000 ? formatNum(n) : n.toLocaleString('en-US')), showMinLabel: false, showMaxLabel: false }, splitLine: { lineStyle: { color: v('--line') } } },
+        yAxis: { type: 'value', min: min < 0 ? min - pad : Math.max(0, min - pad), max: max + pad, minInterval: 1, splitNumber: 4, axisLabel: { color: v('--muted'), formatter: (n: number) => (max - min >= 1000 || max < 1000 ? formatNum(n) : n.toLocaleString('en-US')), showMinLabel: false, showMaxLabel: false }, splitLine: { lineStyle: { color: v('--line') } } },
         series: series.map((s) => ({ name: s.name, type: 'line', color: v(`--series-${s.slot + 1}`), lineStyle: { width: 2 }, symbolSize: 8, showSymbol: s.points.length <= 60,
           data: s.points.map((p) => ({ value: [p.t, p.v], symbol: p.origin === 'import' ? 'emptyCircle' : 'circle' })) })),
       }, true);

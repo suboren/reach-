@@ -55,7 +55,7 @@ function RepoCard({ r }: { r: Repo }) {
           <Badge tone={r.lastStatus === 'complete' ? 'live' : r.lastStatus === 'not_synced' || r.lastStatus === 'running' ? 'plain' : 'cache'}>{STATUS[r.lastStatus]}</Badge>
         </div>
         <p className="mt-1 line-clamp-2 text-sm text-muted">{r.description || '（沒有說明）'}</p>
-        {r.lastError && <p className="mt-1 text-[13px] text-cache">{reasonText(r.lastError)}</p>}
+        {r.lastError && <p className="mt-1 text-[13px] text-cache">{r.lastStatus === 'partial' && '部分資料這次沒讀到：'}{reasonText(r.lastError)}</p>}
       </div>
       <div className="flex flex-wrap gap-1.5">
         {r.language && <Badge>{r.language}</Badge>}{r.archived && <Badge tone="cache">已封存</Badge>}

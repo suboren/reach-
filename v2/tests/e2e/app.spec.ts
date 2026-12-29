@@ -23,6 +23,7 @@ const login = async (page: Page, user = 'alice') => {
   await expect(page.getByRole(user === 'mallory' ? 'main' : 'heading', user === 'mallory' ? {} : { name: '總覽' })).toBeVisible();
 };
 const go = async (page: Page, name: string) => {
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible(); // 重新整理後等畫面出來
   const menu = page.getByRole('button', { name: '選單' });
   if (await menu.isVisible()) await menu.click();
   await page.getByRole('link', { name }).first().click();
@@ -87,12 +88,13 @@ test('趨勢與比較：真實點畫線，不足就寫資料不足', async ({ pa
   await go(page, '總覽'); await add(page, 'b/two'); await expect(card(page, 'b/two')).toBeVisible();
   history(1, [[25, 1290], [73, 1250], [170, 1200], [400, 1000]]); history(2, [[30, 880], [172, 700]]);
   await page.reload(); await go(page, '趨勢分析'); await expect(page.getByTestId('chart').locator('path').first()).toBeAttached();
-  await expect(page.getByRole('row', { name: /a\/one \+10/ })).toContainText('+100（8.33%）'); await expect(page.getByRole('row', { name: /b\/two/ }).last()).toContainText('資料不足');
+  await expect(page.getByRole('row', { name: /a\/one \+10/ })).toContainText(/\+100\s*8\.33%/); await expect(page.getByRole('row', { name: /b\/two/ }).last()).toContainText('資料不足');
   await page.getByText('用表格看這些數字').click(); await expect(page.getByRole('cell', { name: '1,290' })).toBeVisible();
   await page.getByLabel('時間範圍').selectOption('7'); await expect(page.getByRole('cell', { name: '1,000' })).toHaveCount(0);
+  await page.getByRole('button', { name: '變化' }).click(); await expect(page.getByRole('cell', { name: '+50', exact: true })).toBeVisible(); await page.getByRole('button', { name: '總數' }).click();
   await page.getByLabel('指標').selectOption('openIssues'); await expect(page.getByTestId('chart')).toBeVisible(); await fits(page);
   await go(page, '多專案比較'); await page.getByLabel('a/one').check(); await expect(page.getByText('再選一個就能比較')).toBeVisible(); await page.getByLabel('b/two').check();
-  await expect(page.getByRole('row', { name: /7 天 Stars/ })).toContainText('+100（8.33%）'); await fits(page);
+  await expect(page.getByRole('row', { name: /7 天 Stars/ })).toContainText(/\+100\s*8\.33%/); await fits(page);
   const [csv] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: '匯出 CSV' }).click()]); expect((await read(csv)).toString()).toContain('metric,a/one,b/two');
 });
 test('探索、通知、工作區、深色模式', async ({ page }) => {

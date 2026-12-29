@@ -111,7 +111,7 @@ function Shell({ name }: { name: string | null }) {
             </Button>
             <div className="min-w-0 flex-1">
               <h1 className="truncate font-bold">{tab[1]}</h1>
-              <p className="truncate text-[12px] text-muted">{s.progress ? `同步中 ${s.progress.done + 1}/${s.progress.total}：${s.progress.name}` : `最後成功同步：${time(lastOk)}`}</p>
+              <p className="truncate text-[12px] text-muted">{s.progress ? `同步中 ${s.progress.done + 1}/${s.progress.total}：${s.progress.name}` : `上次成功 ${time(lastOk)}`}</p>
             </div>
             <Button variant="ghost" size="icon" aria-label={dark ? '改成淺色' : '改成深色'} onClick={() => s.setPrefs({ theme: dark ? 'light' : 'dark' })}>{dark ? <Sun className="size-5" /> : <Moon className="size-5" />}</Button>
             <Button variant="primary" onClick={() => s.sync(s.repos, '同步')} disabled={!!s.progress || !s.repos.length}>

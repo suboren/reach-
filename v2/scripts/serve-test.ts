@@ -11,7 +11,9 @@ for (const [name, id] of Object.entries(USERS)) {
 }
 const port = process.env.PORT ?? '3000';
 const env = { ...process.env, SUPABASE_URL: s.API_URL, SUPABASE_PUBLISHABLE_KEY: s.PUBLISHABLE_KEY, SUPABASE_SERVICE_ROLE_KEY: s.SECRET_KEY,
-  APP_ORIGIN: `http://localhost:${port}`, REPOPULSE_ALLOWED_USER_IDS: `${USERS.alice},${USERS.bob}`, GITHUB_API_BASE_FOR_TESTS: 'http://127.0.0.1:4010', NEXT_TELEMETRY_DISABLED: '1' };
+  APP_ORIGIN: `http://localhost:${port}`, REPOPULSE_ALLOWED_USER_IDS: `${USERS.alice},${USERS.bob}`, NEXT_TELEMETRY_DISABLED: '1',
+  // REAL_GITHUB=1：登入仍用測試帳號，專案資料改向真的 GitHub 查。
+  ...(process.env.REAL_GITHUB ? {} : { GITHUB_API_BASE_FOR_TESTS: 'http://127.0.0.1:4010' }) };
 const kids = [spawn('node', ['tests/fake-github.ts'], { stdio: 'inherit', env }), spawn('node', ['node_modules/next/dist/bin/next', 'start', '-p', port], { stdio: 'inherit', env })];
 const stop = () => { kids.forEach((k) => k.kill()); process.exit(0); };
 process.on('SIGTERM', stop); process.on('SIGINT', stop);

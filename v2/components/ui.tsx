@@ -4,13 +4,13 @@ import { cva } from 'class-variance-authority';
 import type { VariantProps } from 'class-variance-authority';
 import { clsx } from 'clsx';
 import type { ClassValue } from 'clsx';
-import { X } from 'lucide-react';
+import { ChevronDown, X } from 'lucide-react';
 import { Dialog } from 'radix-ui';
 import { useRef } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
 import { twMerge } from 'tailwind-merge';
-import type { Metric } from '../lib/domain';
-import { relTime } from '../lib/domain';
+import type { Metric, Repo } from '../lib/domain';
+import { growthText, relTime } from '../lib/domain';
 
 export const cn = (...c: ClassValue[]) => twMerge(clsx(c));
 
@@ -35,7 +35,10 @@ export const Title = ({ className, ...p }: ComponentProps<'h2'>) => <h2 classNam
 export const Hint = ({ className, ...p }: ComponentProps<'p'>) => <p className={cn('text-[13px] leading-relaxed text-muted', className)} {...p} />;
 const field = 'min-h-10 rounded-lg border border-line-strong bg-surface px-3 text-base sm:text-sm text-ink placeholder:text-muted';
 export const Input = ({ className, ...p }: ComponentProps<'input'>) => <input className={cn(field, className)} {...p} />;
-export const Select = ({ className, ...p }: ComponentProps<'select'>) => <select className={cn(field, className)} {...p} />;
+// 自己畫箭頭，iPhone 上才不會變成灰色的系統樣式。
+export const Select = ({ className, ...p }: ComponentProps<'select'>) => (
+  <span className={cn('relative inline-flex min-w-0', className)}><select className={cn(field, 'w-full appearance-none pr-9')} {...p} /><ChevronDown aria-hidden className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-muted" /></span>
+);
 export const Checkbox = ({ className, ...p }: ComponentProps<'input'>) => <input type="checkbox" className={cn('size-4 accent-brand', className)} {...p} />;
 
 const TONES = { live: 'bg-live-bg text-live', cache: 'bg-cache-bg text-cache', import: 'bg-import-bg text-import', plain: 'bg-surface-2 text-muted', brand: 'bg-surface-2 text-brand-ink' };
@@ -84,4 +87,14 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
   return <div className="rounded-xl border border-dashed border-line-strong px-4 py-10 text-center"><p className="font-semibold">{title}</p>{children && <div className="mt-1 text-sm text-muted">{children}</div>}</div>;
 }
 export const Loading = ({ label = '讀取中' }: { label?: string }) => <div role="status" className="py-10 text-center text-sm text-muted">{label}…</div>;
-export const time = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString('zh-TW', { dateStyle: 'medium', timeStyle: 'short' }) : '無');
+// 今年的省略年份，手機標題列才放得下。
+export const time = (iso: string | null | undefined) => {
+  if (!iso) return '無';
+  const d = new Date(iso);
+  return d.toLocaleString('zh-TW', { ...(d.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }), month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+};
+// 百分比放第二行，手機上兩欄才放得下。
+export function Growth({ g }: { g: Repo['growth']['d7'] }) {
+  const [n, pct] = growthText(g).split('（');
+  return <span className="tabular-nums">{n}{pct && <span className="block text-[12px] text-muted">{pct.replace('）', '')}</span>}</span>;
+}
