@@ -29,7 +29,7 @@ fs.mkdirSync('shots',{recursive:true});const V11=fs.readFileSync(path.join(__dir
   for(const c of [0,1,2]) await p.locator('#repoGrid [data-act=compare]').nth(c).check().catch(()=>{});
   const wide=async t=>S(()=>document.documentElement.scrollWidth-innerWidth).then(x=>{(out.overflow??={})[t]=x});
   await S(()=>{scrollTo(0,0);document.getElementById('banner').innerHTML&&0});
-  await shot('overview');await p.locator('#repoGrid').scrollIntoViewIfNeeded();await p.locator('#repoGrid article').first().screenshot({path:`shots/${name}-card.jpg`,type:'jpeg',quality:72});
+  await shot('overview');await S(()=>scrollTo(0,document.getElementById('repoGrid').getBoundingClientRect().top+scrollY-225));await p.waitForTimeout(200);await shot('card');
   for(const t of ['overview','trends','compare','explore','notify','settings']){await p.click(`[data-tab="${t}"]`);await wide(t);await S(()=>scrollTo(0,0));await shot(t);}
   const [d]=await Promise.all([p.waitForEvent('download'),p.click('#exportJsonBtn')]);const bk=fs.readFileSync(await d.path(),'utf8');
   p.on('dialog',x=>x.type()==='confirm'&&x.message().includes('合併')?x.dismiss():x.accept());
