@@ -39,3 +39,4 @@ bash scripts/e2e-docker.sh app        # iPhone、Android、電腦的瀏覽器操
 - **備份**：Supabase 免費方案不含自動備份。在「工作區 / 設定」匯出 JSON，或用 `supabase db dump` 備份整個資料庫。還原演練是 `scripts/restore-drill.sh`。
 - **換金鑰**：在 Supabase 建新的 secret key，換到 Vercel 並重新部署，確認網站正常後再撤銷舊的。
 - **移除**：「移除」是軟刪除，歷史會留著，重新加入就接回來。要刪除整個帳號的資料，在 Supabase 的 Authentication 刪掉該使用者，資料會一起刪除。
+- **正式站**：https://repopulse-v2.vercel.app（2026-12-29 上線，GitHub 登入＋允許名單）。
