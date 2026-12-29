@@ -68,3 +68,24 @@ AI Release 摘要、AI 專案分析、GitHub OAuth/私人 repo、跨裝置雲端
   專案多時請拉長自動同步間隔；Search API 有獨立限流且索引可能延遲。
 - 歷史快照存 localStorage（容量有限）；長期大量專案建議改 IndexedDB 或後端。
 - Tailwind 以 CDN 載入；正式部署建議改建置流程並加 CSP。
+
+
+---
+
+## V1.1 Debug Edition (2026-12-29)
+本 ZIP 為原 main 的離線修正版。V1.0 說明供歷史參考；以本節及 V1.1 SPEC 為準。
+- 52/52 純函式回歸測試、13/13 mock 整合測試實際通過。
+- 瀏覽器 Playwright 腳本已附，環境缺少 Chromium，尚待實際執行。API 測試均為模擬，不是假冒真實網站數據。
+- 使用新 key repopulse.v1.1.state 儲存 envelope，舊 key 不刪。匯出格式 v2；可驗證並匯入完整 v1 備份，但舊快照無逐欄來源的 Issues/PRs 會置空。
+- 執行前先備份舊網站資料；不上線、不改主分支。V1.1 不新增後端、外部通知、AI 功能。
+
+```bash
+node tests/logic.test.js
+node tests/integration.test.js
+# Browser suite, in a machine with Chromium runtime:
+npm install --no-save playwright
+npx playwright install chromium
+node tests/browser.test.js
+# launch locally
+python3 -m http.server 8000
+```

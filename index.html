@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>RepoPulse 專案追蹤儀表板</title>
+<title>RepoPulse V1.1 專案追蹤儀表板</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
 <script src="https://cdn.tailwindcss.com"></script>
@@ -44,7 +44,7 @@ table.cmp th,table.cmp td{padding:.5rem .6rem;border-bottom:1px solid #e2e8f0;te
     <div class="flex items-center gap-3 min-w-0">
       <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center text-white font-bold shrink-0">R</div>
       <div>
-        <h1 class="text-base sm:text-lg font-bold tracking-tight">RepoPulse 專案追蹤</h1>
+        <h1 class="text-base sm:text-lg font-bold tracking-tight">RepoPulse V1.1 專案追蹤</h1>
         <p class="text-[11px] text-slate-500" id="syncStatusLine">尚未同步</p>
       </div>
     </div>
@@ -66,7 +66,7 @@ table.cmp th,table.cmp td{padding:.5rem .6rem;border-bottom:1px solid #e2e8f0;te
 </header>
 
 <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 space-y-5">
-  <div id="banner"></div>
+  <div id="banner"></div><div id="storageWarning" role="alert" class="text-sm text-red-600"></div>
 
   <!-- 總覽 -->
   <section id="tab-overview" class="space-y-5">
@@ -117,7 +117,7 @@ table.cmp th,table.cmp td{padding:.5rem .6rem;border-bottom:1px solid #e2e8f0;te
           <option value="stars">Stars</option><option value="forks">Forks</option>
         </select>
       </div>
-      <p class="text-xs text-slate-500">快照只在真實同步成功時寫入（同一專案同一天保留最新值）；示範資料不進入歷史。沒有足夠快照時顯示「資料不足」，不填造曲線。</p>
+      <p class="text-xs text-slate-500">成長率採接近目標日期的真實快照（24h 容許較早 12h；7d/30d 容許較早 24h）。快照只在真實同步成功時寫入（同一專案同一天保留最新值）；示範資料不進入歷史。沒有足夠快照時顯示「資料不足」，不填造曲線。</p>
       <div id="trendChart"></div>
       <div id="trendTable"></div>
     </div>
@@ -272,7 +272,7 @@ function splitIssues(openIssuesCount, openPRs) {
   return { openIssues: Math.max(0, openIssuesCount - openPRs), openPRs: openPRs };
 }
 function growth(current, baseline) {
-  if (typeof current !== 'number' || typeof baseline !== 'number') {
+  if (!Number.isFinite(current) || !Number.isFinite(baseline)) {
     return { delta: null, pct: null };
   }
   var delta = current - baseline;
@@ -280,26 +280,59 @@ function growth(current, baseline) {
 }
 function baselineSnapshot(snapshots, daysAgo, nowMs) {
   var target = nowMs - daysAgo * 86400000;
+  if(!Number.isFinite(target)) return null;
   var best = null;
   (snapshots || []).forEach(function (s) {
     var t = Date.parse(s.capturedAt);
-    if (isNaN(t) || t > target) return;
+    if (!Number.isFinite(t) || t > target || target-t > (daysAgo===1 ? 12 : 24)*3600000) return;
     if (!best || t > Date.parse(best.capturedAt)) best = s;
   });
   return best;
 }
 // BUG-10/F01：快照去重（同專案同日保留最新；mock/demo 不入歷史）
+function validCount(v) { return v === null || (Number.isSafeInteger(v) && v >= 0); }
+function validDate(v) { return typeof v==='string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(v) && Number.isFinite(Date.parse(v)); }
+function validSnapshot(s) {
+  return s && s.source==='live' && typeof s.repositoryId==='string' && !!parseOwnerRepo(s.repositoryId)
+    && validDate(s.capturedAt) && ['stars','forks','openIssues','openPRs'].every(k=>s[k]===undefined || validCount(s[k]));
+}
 function dedupeSnapshots(list) {
-  var byKey = {};
-  (list || []).forEach(function (s) {
-    if (!s || s.source !== 'live') return;
-    var day = String(s.capturedAt || '').slice(0, 10);
-    var key = s.repositoryId + '|' + day;
-    if (!byKey[key] || Date.parse(s.capturedAt) > Date.parse(byKey[key].capturedAt)) byKey[key] = s;
+  var byKey = Object.create(null);
+  (Array.isArray(list)?list:[]).forEach(function (s) {
+    if (!validSnapshot(s)) return;
+    const clean = Object.assign({},s,{capturedAt:new Date(s.capturedAt).toISOString()});
+    // V1 did not record per-field provenance; preserve trustworthy stars/forks only.
+    for (const k of ['stars','forks','openIssues','openPRs']) {
+      if (!validCount(clean[k]) || ((k==='openIssues'||k==='openPRs') && clean.fieldSources?.[k]!=='live')) clean[k]=null;
+    }
+    const key = normalizeKey(clean.repositoryId) + '|' + clean.capturedAt.slice(0,10);
+    if (!byKey[key] || Date.parse(clean.capturedAt) >= Date.parse(byKey[key].capturedAt)) byKey[key] = clean;
   });
-  return Object.values(byKey).sort(function (a, b) {
-    return Date.parse(a.capturedAt) - Date.parse(b.capturedAt);
-  });
+  return Object.values(byKey).sort((a,b)=>Date.parse(a.capturedAt)-Date.parse(b.capturedAt));
+}
+function snapshotsFor(list,repo) { return list.filter(s=>normalizeKey(s.repositoryId)===normalizeKey(repo.fullName)); }
+function migrateSnapshots(list,oldName,newName) {
+  return dedupeSnapshots(list.map(s=>normalizeKey(s.repositoryId)===normalizeKey(oldName)?Object.assign({},s,{repositoryId:newName}):s));
+}
+function freshSnapshot(repo, at) {
+  if (repo.isDemo || repo.stars?.source!=='live' || repo.stars?.status!=='ok' || !Number.isSafeInteger(repo.stars.value)) return null;
+  let snap={repositoryId:repo.fullName,capturedAt:at,source:'live',fieldSources:{}};
+  for(const k of ['stars','forks','openIssues','openPRs']) {
+    const m=repo[k]; const live=m?.source==='live' && m.status==='ok' && Number.isSafeInteger(m.value) && m.value>=0;
+    snap[k]=live?m.value:null; snap.fieldSources[k]=live?'live':'unknown';
+  }
+  return snap;
+}
+function rateLimitWait(status, remaining, retryAfter, resetMs, message, now) {
+  if(status!==403 && status!==429) return null;
+  const ra=retryAfter===null||retryAfter===undefined||retryAfter===''?null:Number(retryAfter);
+  if(status!==429 && remaining!==0 && ra===null && !/rate limit|abuse detection/i.test(message||'')) return null;
+  const a=Number.isFinite(ra)&&ra>=0?ra*1000:0;
+  const b=remaining===0&&Number.isFinite(resetMs)?Math.max(0,resetMs-now):0;
+  return Math.max(60000,a,b);
+}
+function syncCompleteness(r) {
+  return ['stars','forks','openIssues','openPRs','latestRelease','recentActivity'].every(k=>r[k]?.source==='live' && ['ok','not_applicable'].includes(r[k]?.status));
 }
 // BUG-08：以正規化名稱為鍵合併更新，不覆寫使用者欄位、不復活已移除
 function mergeRepoUpdate(existing, incoming) {
@@ -361,13 +394,45 @@ function healthScore(input) {
   if (coverage < 50) return { score: null, coverage: coverage, parts: parts };
   return { score: Math.round(got / totalW), coverage: coverage, parts: parts };
 }
+function validMetric(m, kind) {
+  if (!m || !['live','cache','demo','unknown'].includes(m.source) || !['ok','stale','error','unavailable','not_applicable'].includes(m.status)) return false;
+  if (m.fetchedAt!=null && !validDate(m.fetchedAt)) return false;
+  if(m.error!=null && typeof m.error!=='string') return false;
+  if(m.value===null) return true;
+  if(kind==='count') return validCount(m.value);
+  if(kind==='events') return Array.isArray(m.value) && m.value.every(e=>e && typeof e.title==='string' && typeof e.url==='string' && validDate(e.createdAt));
+  const v=m.value; return v && typeof v==='object' && typeof v.tagName==='string' && typeof v.url==='string' && typeof v.body==='string' && (v.publishedAt==null || validDate(v.publishedAt));
+}
+function validRepo(r) {
+  return !!(r && typeof r.fullName==='string' && parseOwnerRepo(r.fullName)===r.fullName &&
+    ['stars','forks','openIssues','openPRs'].every(k=>validMetric(r[k],'count')) &&
+    validMetric(r.latestRelease,'release') && validMetric(r.recentActivity,'events') &&
+    ['tags','workspaceIds'].every(k=>Array.isArray(r[k]) && r[k].every(v=>typeof v==='string')) &&
+    ['description','language','license','htmlUrl'].every(k=>r[k]==null||typeof r[k]==='string') &&
+    ['pushedAt','createdAt','lastAttemptAt','lastSuccessfulSyncAt'].every(k=>r[k]==null||validDate(r[k])) &&
+    ['pinned','favorite','archived','isDemo'].every(k=>typeof r[k]==='boolean') &&
+    (typeof r.id==='number'||typeof r.id==='string') &&
+    ['stars','forks','openIssues','openPRs','latestRelease','recentActivity'].every(k=>r.isDemo?r[k].source==='demo':r[k].source!=='demo'));
+}
+function validPrefs(p) {
+  if(p===undefined) return true;
+  if(!p || typeof p!=='object' || Array.isArray(p)) return false;
+  const allowed={search:v=>typeof v==='string',language:v=>typeof v==='string',workspace:v=>typeof v==='string',tag:v=>typeof v==='string',
+    sort:v=>['pinned','stars','growth','pushed','name'].includes(v),favOnly:v=>typeof v==='boolean',apiEnabled:v=>typeof v==='boolean',
+    autoSyncMin:v=>[0,15,30,60,360].includes(v),trendRange:v=>[7,30,90,365].includes(v),trendMetric:v=>['stars','forks','openIssues','openPRs'].includes(v),
+    notifyThreshold:v=>Number.isFinite(v)&&v>=1};
+  return Object.keys(p).every(k=>Object.hasOwn(allowed,k)&&allowed[k](p[k]));
+}
 function validateBackup(obj) {
-  if (!obj || typeof obj !== 'object') return '備份格式錯誤';
-  if (obj.schemaVersion !== 1) return '不支援的 schemaVersion';
-  if (!Array.isArray(obj.repos)) return '備份缺少 repos 陣列';
-  for (var i = 0; i < obj.repos.length; i++) {
-    if (!obj.repos[i] || !parseOwnerRepo(obj.repos[i].fullName || '')) return '備份含無效專案名稱';
-  }
+  if(!obj || typeof obj!=='object') return '備份格式錯誤';
+  if(![1,2].includes(obj.schemaVersion)) return '不支援的 schemaVersion';
+  if(!Array.isArray(obj.repos)||!obj.repos.every(validRepo)) return '專案欄位不完整或無效';
+  if(new Set(obj.repos.map(r=>normalizeKey(r.fullName))).size!==obj.repos.length) return '重複專案';
+  const stableIds=obj.repos.filter(r=>typeof r.id==='number').map(r=>r.id); if(new Set(stableIds).size!==stableIds.length) return '重複 GitHub ID';
+  if(obj.snapshots!==undefined && (!Array.isArray(obj.snapshots)||!obj.snapshots.every(validSnapshot))) return '歷史快照無效';
+  if(obj.workspaces!==undefined && (!Array.isArray(obj.workspaces)||!obj.workspaces.every(w=>w&&typeof w.id==='string'&&typeof w.name==='string')||new Set(obj.workspaces.map(w=>w.id)).size!==obj.workspaces.length)) return '工作區無效';
+  if(obj.notifications!==undefined && (!Array.isArray(obj.notifications)||!obj.notifications.every(n=>n&&['string','number'].includes(typeof n.id)&&typeof n.title==='string'&&typeof n.body==='string'&&typeof n.dedupeKey==='string'&&typeof n.read==='boolean'&&validDate(n.createdAt)))) return '通知無效';
+  if(!validPrefs(obj.prefs)) return '偏好設定無效';
   return null;
 }
 function formatNum(n) {
@@ -378,14 +443,14 @@ function formatNum(n) {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { escapeHtml, safeUrl, parseOwnerRepo, normalizeKey, metric, splitIssues,
     growth, baselineSnapshot, dedupeSnapshots, mergeRepoUpdate, mergeRepoLists,
-    csvCell, toCsv, renderMarkdownSafe, healthScore, validateBackup, formatNum };
+    csvCell, toCsv, renderMarkdownSafe, healthScore, validateBackup, formatNum, validSnapshot, freshSnapshot, rateLimitWait, syncCompleteness, migrateSnapshots, snapshotsFor };
 }
 /*LOGIC_END*/
 </script>
 <script>
 'use strict';
 // ===== 狀態與儲存 =====
-const LS = { repos:'repopulse.v1.repos', prefs:'repopulse.v1.prefs', snapshots:'repopulse.v1.snapshots',
+const LS = { envelope:'repopulse.v1.1.state', repos:'repopulse.v1.repos', prefs:'repopulse.v1.prefs', snapshots:'repopulse.v1.snapshots',
   workspaces:'repopulse.v1.workspaces', notifications:'repopulse.v1.notifications', theme:'repopulse.v1.theme' };
 const state = {
   repos: [], snapshots: [], workspaces: [], notifications: [],
@@ -393,19 +458,22 @@ const state = {
            apiEnabled:true, autoSyncMin:30, trendRange:30, trendMetric:'stars', notifyThreshold:100 },
   compareSet: new Set(), syncing:false, syncSeq:0, removedDuringSync:new Set(),
   rateLimit:{ remaining:null, limit:null, reset:null }, backoffUntil:0, lastAttemptAt:null,
-  drawerRepo:null, autoTimer:null, lastAutoSyncAt:0,
+  drawerRepo:null, autoTimer:null, lastAutoSyncAt:0, pendingAdds:0, storageBlocked:false,
 };
+const DEFAULT_PREFS=Object.freeze({...state.prefs});
 const $ = id => document.getElementById(id);
 const nowIso = () => new Date().toISOString();
 function lsGet(key, fallback) {
   try { const v = localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); }
   catch(e) { return fallback; }
 }
-function lsSet(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch(e){} }
+function setStorageWarning(msg) { $('storageWarning').textContent=msg; }
+function lsSet(key,val) { try { localStorage.setItem(key,JSON.stringify(val)); return true; } catch(e) { setStorageWarning('本機儲存失敗：請匯出 JSON 備份，重新整理前先確認儲存空間。'); return false; } }
+function backupObject() { return {schemaVersion:2,exportedAt:nowIso(),repos:state.repos,snapshots:state.snapshots,workspaces:state.workspaces,prefs:state.prefs,notifications:state.notifications.slice(0,200)}; }
 function persistAll() {
-  lsSet(LS.repos, state.repos); lsSet(LS.prefs, state.prefs);
-  lsSet(LS.snapshots, state.snapshots); lsSet(LS.workspaces, state.workspaces);
-  lsSet(LS.notifications, state.notifications.slice(0,200));
+  if(state.storageBlocked) { setStorageWarning('原始本機資料損毀，已停止覆寫；請保留舊資料並匯入有效備份。'); return false; }
+  if(lsSet(LS.envelope,backupObject())) { setStorageWarning(''); return true; }
+  return false;
 }
 function banner(type, msg) {
   const colors = { info:'border-indigo-300 bg-indigo-50 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-200',
@@ -417,8 +485,9 @@ function banner(type, msg) {
 const SRC_LABEL = { live:'即時', cache:'快取', demo:'示範', unknown:'未知' };
 function srcBadge(m) {
   if (!m) return `<span class="badge src-unknown">未知</span>`;
+  const source=['live','cache','demo','unknown'].includes(m.source)?m.source:'unknown';
   const t = m.fetchedAt ? ' · ' + new Date(m.fetchedAt).toLocaleString('zh-TW') : '';
-  return `<span class="badge src-${m.source}" title="${escapeHtml((m.error||'')+t)}">${SRC_LABEL[m.source]||m.source}</span>`;
+  return `<span class="badge src-${source}" title="${escapeHtml((m.error||'')+t)}">${SRC_LABEL[source]}</span>`;
 }
 function relTime(iso) {
   if (!iso) return '未知';
@@ -468,17 +537,17 @@ async function ghFetch(path, timeoutMs) {
       headers:{ 'Accept':'application/vnd.github+json' }, signal:ctrl.signal });
     const rem = res.headers.get('x-ratelimit-remaining');
     if (rem !== null) state.rateLimit = {
-      remaining:+rem, limit:+res.headers.get('x-ratelimit-limit'),
+      resource:res.headers.get('x-ratelimit-resource')||'未知類別', remaining:+rem, limit:+res.headers.get('x-ratelimit-limit'),
       reset:+res.headers.get('x-ratelimit-reset') * 1000 };
     renderRateLimit();
     if (res.status === 403 || res.status === 429) {
-      const ra = res.headers.get('retry-after');
-      const waitMs = ra ? +ra*1000 : Math.max(60000, (state.rateLimit.reset||Date.now()+60000) - Date.now());
-      if (state.rateLimit.remaining === 0 || res.status === 429) {
-        state.backoffUntil = Date.now() + Math.min(waitMs, 3600000);
-        throw new ApiError('GitHub API 限流，已退避至 ' + new Date(state.backoffUntil).toLocaleTimeString('zh-TW'), res.status);
+      let body={}; try{body=await res.json()}catch(e){}
+      const wait=rateLimitWait(res.status,rem===null?null:Number(rem),res.headers.get('retry-after'),Number(res.headers.get('x-ratelimit-reset'))*1000,body.message,Date.now());
+      if(wait!==null) {
+        state.backoffUntil=Math.max(state.backoffUntil,Date.now()+wait);
+        throw new ApiError('GitHub API 限流，已退避至 '+new Date(state.backoffUntil).toLocaleTimeString('zh-TW'),429);
       }
-      throw new ApiError('GitHub API 權限錯誤（403）', 403);
+      throw new ApiError('GitHub API 權限錯誤（403）',403);
     }
     if (!res.ok) throw new ApiError('GitHub API 錯誤 HTTP ' + res.status, res.status);
     return await res.json();
@@ -490,16 +559,16 @@ async function ghFetch(path, timeoutMs) {
 function renderRateLimit() {
   const r = state.rateLimit;
   $('rateLimitBadge').textContent = r.remaining === null ? 'API 額度：未知'
-    : `API 額度：${r.remaining}/${r.limit}` + (r.reset ? `（${new Date(r.reset).toLocaleTimeString('zh-TW')} 重設）` : '');
+    : `API 額度（${r.resource||'未知類別'}）：${r.remaining}/${r.limit}` + (r.reset ? `（${new Date(r.reset).toLocaleTimeString('zh-TW')} 重設）` : '');
   $('quotaLine').textContent = r.remaining === null
     ? 'API 額度：尚未查詢（未登入約 60 次/小時，Search API 另計）。本頁不儲存任何 Token。'
-    : `API 額度：剩餘 ${r.remaining}/${r.limit}，重設時間 ${new Date(r.reset).toLocaleString('zh-TW')}。本頁不儲存任何 Token。`;
+    : `API 額度（${r.resource||'未知類別'}）：剩餘 ${r.remaining}/${r.limit}，重設時間 ${new Date(r.reset).toLocaleString('zh-TW')}。本頁不儲存任何 Token。`;
 }
 // 真實 Open PR 數：Search API total_count（不只算第一頁）
 async function fetchOpenPRCount(fullName) {
   const q = encodeURIComponent(`repo:${fullName} is:pr is:open`);
   const d = await ghFetch(`/search/issues?q=${q}&per_page=1`);
-  if (d.incomplete_results) throw new ApiError('搜尋結果不完整', 0);
+  if (d.incomplete_results || !Number.isSafeInteger(d.total_count) || d.total_count<0) throw new ApiError('搜尋結果不完整或無效', 0);
   return d.total_count;
 }
 function mapEvent(e) {
@@ -515,9 +584,10 @@ function mapEvent(e) {
                  (e.payload.pull_request||{}).html_url)) || ('https://github.com/' + e.repo.name),
            repo:e.repo.name };
 }
-async function fetchRepoLive(existing) {
+async function fetchRepoLive(existing, active=()=>true) {
   const fullName = existing.fullName;
   const data = await ghFetch(`/repos/${fullName}`);
+  if(!Number.isSafeInteger(data.id)||!parseOwnerRepo(data.full_name)||!Number.isSafeInteger(data.stargazers_count)||data.stargazers_count<0||!Number.isSafeInteger(data.forks_count)||data.forks_count<0) throw new ApiError('專案資料格式無效',0);
   const t = nowIso();
   const repo = Object.assign({}, existing, {
     id:data.id, fullName:data.full_name, description:data.description, language:data.language,
@@ -529,10 +599,10 @@ async function fetchRepoLive(existing) {
   });
   // PR/Issues 拆分（失敗 → 未知，保留舊快取值並標 cache）
   try {
-    const prs = await fetchOpenPRCount(fullName);
+    if(!active()) throw new ApiError('同步已取消',0); const prs = await fetchOpenPRCount(data.full_name);
     const split = splitIssues(data.open_issues_count, prs);
-    repo.openPRs = metric(split.openPRs,'live','ok',t);
-    repo.openIssues = metric(split.openIssues,'live','ok',t);
+    repo.openPRs = metric(split.openPRs,'live','ok',nowIso());
+    repo.openIssues = split.openIssues===null || prs>data.open_issues_count ? metric(null,'unknown','error',null,'Issues/PR 數據不同步') : metric(split.openIssues,'live','ok',nowIso());
   } catch(e) {
     repo.openPRs = existing.openPRs && existing.openPRs.value !== null
       ? metric(existing.openPRs.value,'cache','stale',existing.openPRs.fetchedAt,e.message)
@@ -543,10 +613,11 @@ async function fetchRepoLive(existing) {
   }
   // Release：404 = 無正式版（not_applicable），其他錯誤保留快取/未知
   try {
-    const rel = await ghFetch(`/repos/${fullName}/releases/latest`);
+    if(!active()) throw new ApiError('同步已取消',0); const rel = await ghFetch(`/repos/${data.full_name}/releases/latest`);
+    if(typeof rel.tag_name!=='string'||typeof rel.html_url!=='string'||!validDate(rel.published_at)) throw new ApiError('Release 資料格式無效',0);
     repo.latestRelease = metric({ tagName:rel.tag_name, name:rel.name || rel.tag_name,
       publishedAt:rel.published_at, body:rel.body || '', url:rel.html_url,
-      prerelease:!!rel.prerelease },'live','ok',t);
+      prerelease:!!rel.prerelease },'live','ok',nowIso());
   } catch(e) {
     if (e.status === 404) repo.latestRelease = metric(null,'live','not_applicable',t,'無正式 Release');
     else if (existing.latestRelease && existing.latestRelease.value)
@@ -555,8 +626,8 @@ async function fetchRepoLive(existing) {
   }
   // 真實事件
   try {
-    const evs = await ghFetch(`/repos/${fullName}/events?per_page=20`);
-    repo.recentActivity = metric(evs.map(mapEvent),'live','ok',t);
+    if(!active()) throw new ApiError('同步已取消',0); const evs = await ghFetch(`/repos/${data.full_name}/events?per_page=20`);
+    repo.recentActivity = metric(evs.map(mapEvent),'live','ok',nowIso());
   } catch(e) {
     repo.recentActivity = existing.recentActivity && existing.recentActivity.value
       ? metric(existing.recentActivity.value,'cache','stale',existing.recentActivity.fetchedAt,e.message)
@@ -574,14 +645,28 @@ function markStale(repo, errMsg) {
   return r;
 }
 function recordSnapshot(repo) {
-  if (repo.isDemo || repo.stars.source !== 'live') return; // mock 不入歷史
-  state.snapshots = dedupeSnapshots(state.snapshots.concat([{
-    repositoryId: repo.fullName, capturedAt: nowIso(),
-    stars: repo.stars.value, forks: repo.forks.value,
-    openIssues: repo.openIssues.value, openPRs: repo.openPRs.value, source:'live' }]));
+  const snap=freshSnapshot(repo,repo.stars.fetchedAt||nowIso());
+  if(snap) state.snapshots=dedupeSnapshots(state.snapshots.concat(snap));
 }
-function notify(title, body, repoKey) {
-  const dedupeKey = title + '|' + (repoKey||'') + '|' + new Date().toISOString().slice(0,10);
+function activeRepo(before, epoch) { return state.syncSeq===epoch && state.prefs.apiEnabled && state.repos.includes(before); }
+function commitFresh(before,fresh) {
+  // Existing id/name aliases converge; retain user metadata and unify history.
+  const aliases=state.repos.filter(r=>r===before || normalizeKey(r.fullName)===normalizeKey(fresh.fullName) || (typeof fresh.id==='number'&&r.id===fresh.id));
+  let merged=mergeRepoUpdate(before,fresh);
+  for(const r of aliases) {
+    state.snapshots=migrateSnapshots(state.snapshots,r.fullName,fresh.fullName);
+    merged.pinned=merged.pinned||r.pinned; merged.favorite=merged.favorite||r.favorite;
+    merged.tags=[...new Set([...merged.tags,...r.tags])]; merged.workspaceIds=[...new Set([...merged.workspaceIds,...r.workspaceIds])];
+    if(state.compareSet.delete(normalizeKey(r.fullName))) state.compareSet.add(normalizeKey(fresh.fullName));
+    if(state.drawerRepo===r.fullName) state.drawerRepo=fresh.fullName;
+  }
+  const pos=state.repos.indexOf(before);
+  state.repos=state.repos.filter(r=>!aliases.includes(r)); state.repos.splice(Math.min(pos,state.repos.length),0,merged);
+  checkNotifications(before,merged); recordSnapshot(merged);
+  return merged;
+}
+function notify(title, body, repoKey, eventKey) {
+  const dedupeKey = eventKey || title + '|' + (repoKey||'') + '|' + new Date().toISOString().slice(0,10);
   if (state.notifications.some(n => n.dedupeKey === dedupeKey)) return;
   state.notifications.unshift({ id:Date.now()+Math.random(), dedupeKey, title, body,
     createdAt:nowIso(), read:false });
@@ -590,58 +675,58 @@ function checkNotifications(before, after) {
   if (!before || after.isDemo) return;
   const oldTag = before.latestRelease && before.latestRelease.value && before.latestRelease.value.tagName;
   const newTag = after.latestRelease && after.latestRelease.value && after.latestRelease.value.tagName;
-  if (newTag && oldTag && newTag !== oldTag)
-    notify('新 Release：' + after.fullName, '版本 ' + newTag, after.fullName);
+  if (newTag && before.latestRelease?.status!=='unavailable' && after.latestRelease.source==='live' && newTag!==oldTag)
+    notify('新 Release：' + after.fullName, '版本 ' + newTag, after.fullName, 'release|'+after.id+'|'+newTag);
   if (!before.archived && after.archived)
     notify('專案已封存：' + after.fullName, 'GitHub 顯示此專案已 archived', after.fullName);
-  const snaps = state.snapshots.filter(s => s.repositoryId === after.fullName);
-  const base = baselineSnapshot(snaps, 1, Date.now());
+  const snaps = snapshotsFor(state.snapshots,after);
+  const base = baselineSnapshot(snaps.filter(s=>Number.isFinite(s.stars)), 1, Date.parse(after.stars.fetchedAt));
   if (base && typeof base.stars === 'number' && typeof after.stars.value === 'number') {
     const delta = after.stars.value - base.stars;
     if (delta >= state.prefs.notifyThreshold)
-      notify('Stars 異常成長：' + after.fullName, `單日淨增 ${delta} Stars`, after.fullName);
+      notify('Stars 異常成長：' + after.fullName, `近 24 小時（基準容許 12 小時偏差）淨增 ${delta} Stars`, after.fullName);
   }
 }
-async function syncRepos(list, label) {
-  if (!state.prefs.apiEnabled) { banner('warn','即時 API 已關閉，顯示的是快取/最後取得資料。'); return; }
-  if (state.syncing) return;
-  const targets = list.filter(r => !r.isDemo);
-  if (!targets.length) { banner('info','沒有可同步的真實專案（示範資料不進行同步）。'); return; }
-  state.syncing = true; state.removedDuringSync = new Set();
-  const seq = ++state.syncSeq;
-  state.lastAttemptAt = nowIso();
-  $('syncAllBtn').disabled = true; $('syncAllBtn').textContent = '同步中…';
-  let ok = 0, fail = 0;
+async function syncRepos(list,label) {
+  if(!state.prefs.apiEnabled) { banner('warn','即時 API 已關閉。'); return; }
+  if(state.syncing||state.pendingAdds) { banner('info','已有同步工作進行中。'); return; }
+  const targets=list.filter(r=>!r.isDemo);
+  if(!targets.length) { banner('info','沒有可同步的真實專案。'); return; }
+  state.syncing=true; const seq=++state.syncSeq; state.lastAttemptAt=nowIso();
+  $('syncAllBtn').disabled=true; $('syncAllBtn').textContent='同步中…';
+  let ok=0,partial=0,fail=0,skipped=0;
   try {
-    for (const target of targets) {
-      if (seq !== state.syncSeq) break; // 已被新同步/重設取消
-      const before = state.repos.find(r => normalizeKey(r.fullName) === normalizeKey(target.fullName));
+    for(const target of targets) {
+      if(seq!==state.syncSeq || Date.now()<state.backoffUntil) break;
+      const before=state.repos.find(r=>normalizeKey(r.fullName)===normalizeKey(target.fullName));
+      if(!before) {skipped++;continue;}
+      const active=()=>activeRepo(before,seq);
       try {
-        const fresh = await fetchRepoLive(before || target);
-        state.repos = mergeRepoLists(state.repos, [fresh], [...state.removedDuringSync]);
-        recordSnapshot(fresh); checkNotifications(before, fresh); ok++;
+        const fresh=await fetchRepoLive(before,active);
+        if(!active()){skipped++;continue;}
+        commitFresh(before,fresh);
+        if(syncCompleteness(fresh)) ok++; else partial++;
       } catch(e) {
-        fail++;
-        if (before) state.repos = mergeRepoLists(state.repos, [markStale(before, e.message)], [...state.removedDuringSync]);
-        if (e.status === 429) { banner('warn', e.message + '，已停止本次同步。'); break; }
+        if(!active()){skipped++;continue;}
+        fail++; state.repos[state.repos.indexOf(before)]=markStale(before,e.message);
       }
       persistAll(); renderAll();
     }
-    banner(fail ? 'warn' : 'ok', `${label||'同步'}完成：成功 ${ok}、失敗 ${fail}。失敗專案保留最後成功快取。`);
-  } finally {
-    state.syncing = false;
-    $('syncAllBtn').disabled = false; $('syncAllBtn').textContent = '立即同步';
-    persistAll(); renderAll();
-  }
+    if(seq===state.syncSeq) {
+      skipped=targets.length-ok-partial-fail;
+      banner(fail||partial||skipped?'warn':'ok', (label||'同步')+'：完整成功 '+ok+'、部分成功 '+partial+'、失敗 '+fail+'、未執行 '+skipped+(Date.now()<state.backoffUntil?'（API 限流退避中）':''));
+    }
+  } finally { state.syncing=false; $('syncAllBtn').disabled=false; $('syncAllBtn').textContent='立即同步'; persistAll(); renderAll(); }
 }
 </script>
 <script>
 'use strict';
 // ===== 渲染 =====
 function repoGrowth(repo, days) {
-  const snaps = state.snapshots.filter(s => s.repositoryId === repo.fullName);
-  const base = baselineSnapshot(snaps, days, Date.now());
-  if (!base) return { delta:null, pct:null };
+  const snaps = snapshotsFor(state.snapshots,repo);
+  if(repo.isDemo || repo.stars?.source!=='live' || Date.now()-Date.parse(repo.stars.fetchedAt)>86400000) return {delta:null,pct:null};
+  const base = baselineSnapshot(snaps.filter(s=>Number.isFinite(s.stars)), days, Date.parse(repo.stars.fetchedAt));
+  if (!base || !validDate(repo.stars.fetchedAt)) return { delta:null, pct:null };
   return growth(repo.stars.value, base.stars);
 }
 function filteredRepos() {
@@ -654,8 +739,8 @@ function filteredRepos() {
     (!p.tag || (r.tags||[]).includes(p.tag)) &&
     (!p.favOnly || r.favorite));
   const by = {
-    pinned:(a,b)=>(b.pinned-a.pinned)||((b.stars.value||-1)-(a.stars.value||-1)),
-    stars:(a,b)=>(b.stars.value||-1)-(a.stars.value||-1),
+    pinned:(a,b)=>(b.pinned-a.pinned)||((b.stars.value??-1)-(a.stars.value??-1)),
+    stars:(a,b)=>(b.stars.value??-1)-(a.stars.value??-1),
     growth:(a,b)=>((repoGrowth(b,7).pct ?? -Infinity)-(repoGrowth(a,7).pct ?? -Infinity)),
     pushed:(a,b)=>Date.parse(b.pushedAt||0)-Date.parse(a.pushedAt||0),
     name:(a,b)=>a.fullName.localeCompare(b.fullName),
@@ -685,14 +770,14 @@ function renderStats() {
   $('apiToggleBtn').setAttribute('aria-pressed', String(state.prefs.apiEnabled));
 }
 function healthFor(repo) {
-  const daysSincePush = repo.pushedAt ? (Date.now()-Date.parse(repo.pushedAt))/86400000 : null;
+  const daysSincePush = !repo.isDemo && repo.stars.source==='live' && repo.pushedAt ? (Date.now()-Date.parse(repo.pushedAt))/86400000 : null;
   const activity = daysSincePush === null ? null : Math.max(0, 100 - daysSincePush * 1.5);
   const relDays = repo.latestRelease.value && repo.latestRelease.value.publishedAt
     ? (Date.now()-Date.parse(repo.latestRelease.value.publishedAt))/86400000 : null;
-  const release = relDays === null ? null : Math.max(0, 100 - relDays * 0.4);
+  const release = relDays === null || repo.latestRelease.source!=='live' ? null : Math.max(0, 100 - relDays * 0.4);
   const g = repoGrowth(repo, 30);
   const growthScore = g.pct === null ? null : Math.max(0, Math.min(100, 50 + g.pct * 5));
-  const docs = repo.license ? 70 : 30;
+  const docs = null; // license is not evidence of documentation quality
   return healthScore({ activity, release, growth: growthScore, docs,
     issue:null, pr:null }); // Issue/PR 效率需後端採樣，標示缺資料不假評
 }
@@ -719,9 +804,9 @@ function repoCard(r) {
     </div>
     <div class="grid grid-cols-4 gap-2 text-center text-xs">
       <div>⭐<div class="font-mono font-bold">${formatNum(r.stars.value)}</div>Stars</div>
-      <div>🍴<div class="font-mono font-bold">${formatNum(r.forks.value)}</div>Forks</div>
-      <div>🐛<div class="font-mono font-bold">${formatNum(r.openIssues.value)}</div>Issues</div>
-      <div>🔀<div class="font-mono font-bold">${formatNum(r.openPRs.value)}</div>PRs</div>
+      <div>🍴<div class="font-mono font-bold">${formatNum(r.forks.value)}</div>Forks ${srcBadge(r.forks)}</div>
+      <div>🐛<div class="font-mono font-bold">${formatNum(r.openIssues.value)}</div>Issues ${srcBadge(r.openIssues)}</div>
+      <div>🔀<div class="font-mono font-bold">${formatNum(r.openPRs.value)}</div>PRs ${srcBadge(r.openPRs)}</div>
     </div>
     <p class="text-xs text-slate-500">最新版本：<span class="font-mono">${relText}</span> ${srcBadge(rel)}
       · 最後 push：${relTime(r.pushedAt)}
@@ -750,7 +835,7 @@ function renderRepos() {
   $('tagFilter').innerHTML = '<option value="">全部標籤</option>' +
     tags.map(t=>`<option ${t===state.prefs.tag?'selected':''}>${escapeHtml(t)}</option>`).join('');
   $('workspaceFilter').innerHTML = '<option value="">全部工作區</option>' +
-    state.workspaces.map(w=>`<option value="${w.id}" ${w.id===state.prefs.workspace?'selected':''}>${escapeHtml(w.name)}</option>`).join('');
+    state.workspaces.map(w=>`<option value="${escapeHtml(w.id)}" ${w.id===state.prefs.workspace?'selected':''}>${escapeHtml(w.name)}</option>`).join('');
   // 事件時間軸（真實事件彙總）
   const events = state.repos.flatMap(r => (r.recentActivity.value||[]))
     .sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)).slice(0,50);
@@ -768,7 +853,7 @@ function renderTrends() {
   const cutoff = Date.now() - days*86400000;
   const series = state.repos.filter(r=>!r.isDemo).map(r => ({
     name:r.fullName,
-    points: state.snapshots.filter(s=>s.repositoryId===r.fullName && Date.parse(s.capturedAt)>=cutoff
+    points: state.snapshots.filter(s=>normalizeKey(s.repositoryId)===normalizeKey(r.fullName) && Date.parse(s.capturedAt)>=cutoff
       && typeof s[mk]==='number').map(s=>({t:Date.parse(s.capturedAt), v:s[mk]})),
   })).filter(s=>s.points.length);
   const enough = series.some(s=>s.points.length>=2);
@@ -798,7 +883,7 @@ function renderTrends() {
       return x.delta===null ? '資料不足' : `${x.delta>=0?'+':''}${x.delta}${x.pct!==null?` (${x.pct.toFixed(1)}%)`:' (N/A)'}`; };
     return `<tr><td class="font-mono">${escapeHtml(r.fullName)}</td><td>${g(1)}</td><td>${g(7)}</td><td>${g(30)}</td></tr>`;
   }).join('');
-  $('trendTable').innerHTML = `<table class="cmp"><thead><tr><th>專案</th><th>24h Stars</th><th>7d</th><th>30d</th></tr></thead><tbody>${rows||'<tr><td colspan="4">尚無真實專案</td></tr>'}</tbody></table>`;
+  $('trendTable').innerHTML = `<table class="cmp"><thead><tr><th>專案</th><th>約 24h Stars</th><th>約 7d</th><th>約 30d</th></tr></thead><tbody>${rows||'<tr><td colspan="4">尚無真實專案</td></tr>'}</tbody></table>`;
 }
 function renderCompare() {
   $('comparePicker').innerHTML = state.repos.map(r =>
@@ -807,9 +892,9 @@ function renderCompare() {
   const sel = state.repos.filter(r=>state.compareSet.has(normalizeKey(r.fullName)));
   if (sel.length < 2) { $('compareResult').innerHTML = '<p class="text-sm text-slate-500">請勾選 2–5 個專案進行比較（篩選不會丟失已選項目）。</p>'; return; }
   const row = (label, fn) => `<tr><th>${label}</th>${sel.map(r=>`<td>${fn(r)}</td>`).join('')}</tr>`;
-  const num = m => typeof m.value==='number' ? formatNum(m.value) : '未知';
+  const num = m => typeof m.value==='number' ? formatNum(m.value)+' '+srcBadge(m) : '未知';
   $('compareResult').innerHTML = `<table class="cmp"><thead><tr><th>指標</th>${sel.map(r=>`<th class="font-mono">${escapeHtml(r.fullName)}${r.isDemo?'（示範）':''}</th>`).join('')}</tr></thead><tbody>
-    ${row('Stars', r=>num(r.stars)+' '+srcBadge(r.stars))}
+    ${row('Stars', r=>num(r.stars))}
     ${row('Forks', r=>num(r.forks))}
     ${row('Open Issues', r=>num(r.openIssues))}
     ${row('Open PRs', r=>num(r.openPRs))}
@@ -830,7 +915,7 @@ function renderNotify() {
     <div class="flex gap-2 items-start border-b border-slate-100 dark:border-slate-800 pb-2 ${n.read?'opacity-60':''}">
       <div class="flex-1"><p class="font-semibold text-sm">${escapeHtml(n.title)}</p>
       <p class="text-xs text-slate-500">${escapeHtml(n.body)} · ${new Date(n.createdAt).toLocaleString('zh-TW')}</p></div>
-      ${n.read?'':`<button class="btn" data-act="read-notify" data-id="${n.id}">已讀</button>`}
+      ${n.read?'':`<button class="btn" data-act="read-notify" data-id="${escapeHtml(n.id)}">已讀</button>`}
     </div>`).join('') : '<p class="text-sm text-slate-500">尚無通知。同步時偵測到新 Release、Stars 異常成長或封存會在此顯示。</p>';
 }
 function renderWorkspaces() {
@@ -838,8 +923,8 @@ function renderWorkspaces() {
     <div class="flex items-center gap-2 flex-wrap">
       <span class="font-semibold text-sm">${escapeHtml(w.name)}</span>
       <span class="text-xs text-slate-500">${state.repos.filter(r=>(r.workspaceIds||[]).includes(w.id)).length} 個專案</span>
-      <button class="btn" data-act="rename-ws" data-id="${w.id}">重新命名</button>
-      <button class="btn text-red-600" data-act="delete-ws" data-id="${w.id}">刪除工作區</button>
+      <button class="btn" data-act="rename-ws" data-id="${escapeHtml(w.id)}">重新命名</button>
+      <button class="btn text-red-600" data-act="delete-ws" data-id="${escapeHtml(w.id)}">刪除工作區</button>
     </div>`).join('') : '<p class="text-sm text-slate-500">尚無工作區。建議：AI/LLM、Biomedical Research、Quantitative Finance、Web Development、Robotics/Simulation。</p>';
 }
 function renderAll() { renderStats(); renderRepos(); renderTrends(); renderCompare(); renderNotify(); renderWorkspaces(); renderRateLimit(); }
@@ -857,10 +942,10 @@ function openDrawer(fullName) {
   $('drawerLink').href = safeUrl(r.htmlUrl);
   const h = healthFor(r);
   const partNames = { activity:'Commit 活躍度（以最後 push 近似）', issue:'Issue 處理效率', pr:'PR 合併效率',
-    release:'Release 維護頻率', growth:'社群成長', docs:'文件完整度（授權）' };
+    release:'Release 維護頻率', growth:'社群成長', docs:'文件品質（尚未採集）' };
   const rel = r.latestRelease;
   const wsChecks = state.workspaces.map(w =>
-    `<label class="flex items-center gap-1 text-xs"><input type="checkbox" data-act="ws-toggle" data-id="${w.id}" ${(r.workspaceIds||[]).includes(w.id)?'checked':''}/> ${escapeHtml(w.name)}</label>`).join('') || '<span class="text-xs text-slate-500">尚無工作區（到設定建立）</span>';
+    `<label class="flex items-center gap-1 text-xs"><input type="checkbox" data-act="ws-toggle" data-id="${escapeHtml(w.id)}" ${(r.workspaceIds||[]).includes(w.id)?'checked':''}/> ${escapeHtml(w.name)}</label>`).join('') || '<span class="text-xs text-slate-500">尚無工作區（到設定建立）</span>';
   $('drawerBody').innerHTML = `
     <div class="grid grid-cols-2 gap-2 text-xs">
       <div class="card p-3">Stars<div class="text-lg font-mono font-bold">${formatNum(r.stars.value)}</div>${srcBadge(r.stars)}</div>
@@ -923,15 +1008,11 @@ function exportCsv() {
   download('repopulse-repos.csv', toCsv(rows), 'text/csv;charset=utf-8');
 }
 function exportHistoryCsv() {
-  const rows = [['repositoryId','capturedAt','stars','forks','openIssues','openPRs','source']];
-  state.snapshots.forEach(s => rows.push([s.repositoryId,s.capturedAt,s.stars,s.forks,s.openIssues,s.openPRs,s.source]));
+  const rows = [['repositoryId','capturedAt','stars','forks','openIssues','openPRs','source','stars_source','forks_source','openIssues_source','openPRs_source']];
+  state.snapshots.forEach(s => rows.push([s.repositoryId,s.capturedAt,s.stars,s.forks,s.openIssues,s.openPRs,s.source,s.fieldSources?.stars||'legacy',s.fieldSources?.forks||'legacy',s.fieldSources?.openIssues||'unknown',s.fieldSources?.openPRs||'unknown']));
   download('repopulse-history.csv', toCsv(rows), 'text/csv;charset=utf-8');
 }
-function exportJson() {
-  download('repopulse-backup.json', JSON.stringify({ schemaVersion:1, exportedAt:nowIso(),
-    repos:state.repos, snapshots:state.snapshots, workspaces:state.workspaces, prefs:state.prefs }, null, 2),
-    'application/json');
-}
+function exportJson() { download('repopulse-backup.json',JSON.stringify(backupObject(),null,2),'application/json'); }
 
 // ===== 探索（Search API 簡化版）=====
 async function explore() {
@@ -962,31 +1043,24 @@ async function explore() {
 
 // ===== 新增 / 移除 =====
 async function addRepo(fullName) {
-  const parsed = parseOwnerRepo(fullName);
-  if (!parsed) { banner('error','格式錯誤，請輸入 owner/repo 或 GitHub URL。'); return false; }
-  if (state.repos.some(r=>normalizeKey(r.fullName)===normalizeKey(parsed))) {
-    banner('warn', parsed + ' 已在追蹤清單中。'); return false;
-  }
-  const repo = emptyRepo(parsed);
-  state.repos.push(repo); persistAll(); renderAll();
-  if (state.prefs.apiEnabled) {
-    try {
-      const fresh = await fetchRepoLive(repo);
-      state.repos = mergeRepoLists(state.repos, [fresh], [...state.removedDuringSync]);
-      recordSnapshot(fresh); banner('ok','已新增並同步 ' + parsed);
-    } catch(e) {
-      if (e.status === 404) {
-        // BUG-15：不存在的 repo 不生成假數據，移除待驗證項目
-        state.repos = state.repos.filter(r=>normalizeKey(r.fullName)!==normalizeKey(parsed));
-        banner('error', parsed + ' 不存在或不可存取，未加入清單（不生成假數據）。');
-        persistAll(); renderAll(); return false;
-      }
-      state.repos = mergeRepoLists(state.repos, [markStale(repo, e.message)], []);
-      banner('warn','已加入 ' + parsed + '，但同步失敗（' + e.message + '），數值顯示未知。');
-    }
-    persistAll(); renderAll();
-  } else banner('info','已加入 ' + parsed + '（API 關閉，尚未取得資料）。');
-  return true;
+  const parsed=parseOwnerRepo(fullName);
+  if(!parsed) {banner('error','格式錯誤，請輸入 owner/repo 或 GitHub URL。'); return false;}
+  if(state.syncing){banner('warn','請等待同步完成再加入專案。');return false;}
+  if(state.repos.some(r=>normalizeKey(r.fullName)===normalizeKey(parsed))) {banner('warn','已在追蹤清單中。'); return false;}
+  const repo=emptyRepo(parsed); state.repos.push(repo); persistAll(); renderAll();
+  if(!state.prefs.apiEnabled) {banner('info','已加入（尚未取得資料）。'); return true;}
+  state.pendingAdds++; const epoch=state.syncSeq, active=()=>activeRepo(repo,epoch);
+  try {
+    const fresh=await fetchRepoLive(repo,active);
+    if(!active()) return false;
+    commitFresh(repo,fresh);
+    banner(syncCompleteness(fresh)?'ok':'warn','已加入 '+parsed+(syncCompleteness(fresh)?'（同步成功）':'（部分資料同步失敗）'));
+    return true;
+  } catch(e) {
+    if(!active()) return false;
+    if(e.status===404) {state.repos=state.repos.filter(r=>r!==repo);banner('error',parsed+' 不存在或不可存取。');return false;}
+    state.repos[state.repos.indexOf(repo)]=markStale(repo,e.message); banner('warn','已加入，但同步失敗：'+e.message);return true;
+  } finally {state.pendingAdds--;persistAll();renderAll();}
 }
 function removeRepo(fullName) {
   if (!confirm('確定移除追蹤 ' + fullName + '？（歷史快照保留）')) return;
@@ -1021,28 +1095,33 @@ function init() {
   const theme = lsGet(LS.theme, null);
   if (theme === 'dark' || (!theme && matchMedia('(prefers-color-scheme: dark)').matches))
     document.documentElement.classList.add('dark');
-  // 偏好
-  Object.assign(state.prefs, lsGet(LS.prefs, {}));
-  // 追蹤清單：區分未初始化 / 空陣列 / 損毀
-  const rawRepos = localStorage.getItem(LS.repos);
-  if (rawRepos === null) {
-    // 舊版遷移：嘗試讀取舊 key 的 fullName 清單（不遷移舊估算數值）
-    let migrated = [];
-    try {
-      const old = JSON.parse(localStorage.getItem('repopulse_repos') || '[]');
-      if (Array.isArray(old)) migrated = old.map(r=>r && r.fullName).filter(Boolean)
-        .map(n=>emptyRepo(parseOwnerRepo(n)||n)).filter(r=>parseOwnerRepo(r.fullName));
-    } catch(e) {}
-    state.repos = migrated;
-    if (migrated.length) banner('info','已遷移舊版追蹤清單（'+migrated.length+' 個），數值需重新同步取得。');
-  } else {
-    try { const v = JSON.parse(rawRepos); state.repos = Array.isArray(v) ? v : []; }
-    catch(e) { state.repos = []; banner('error','儲存資料損毀，已以空清單啟動（未覆寫備份前請勿重設）。'); }
+  try {
+    const raw=localStorage.getItem(LS.envelope);
+    let saved;
+    if(raw!==null) saved=JSON.parse(raw);
+    else {
+      const get=(k,f)=>{const raw=localStorage.getItem(k);return raw===null?f:JSON.parse(raw);};
+      let repos=get(LS.repos,null);
+      if(repos===null) {
+        const old=get('repopulse_repos',[]);
+        repos=Array.isArray(old)?old.map(r=>parseOwnerRepo(r?.fullName)).filter(Boolean).map(emptyRepo):[];
+      }
+      saved={schemaVersion:1,repos,snapshots:get(LS.snapshots,[]),workspaces:get(LS.workspaces,[]),notifications:get(LS.notifications,[]),prefs:get(LS.prefs,{})};
+    }
+    const err=validateBackup(saved); if(err) throw Error(err);
+    state.repos=saved.repos; state.snapshots=dedupeSnapshots(saved.snapshots||[]);
+    state.workspaces=saved.workspaces||[]; state.notifications=saved.notifications||[];
+    Object.assign(state.prefs,saved.prefs||{});
+  } catch(e) {
+    state.storageBlocked=true; setStorageWarning('本機資料讀取失敗，已停止覆寫舊資料；請保留原始資料並匯入有效備份。');
   }
-  state.snapshots = dedupeSnapshots(lsGet(LS.snapshots, []));
-  state.workspaces = lsGet(LS.workspaces, []);
-  state.notifications = lsGet(LS.notifications, []);
-  // 還原 UI 偏好
+  applyPrefControls();
+  $('quickAdd').innerHTML = '快速加入：' + ['facebook/react','microsoft/vscode','pytorch/pytorch','openai/whisper']
+    .map(n=>`<button class="btn" data-act="track" data-repo="${n}">${n}</button>`).join('');
+  renderAll(); setupAutoSync();
+  if (!navigator.onLine) banner('warn','目前離線，顯示快取資料。');
+}
+function applyPrefControls() {
   $('searchInput').value = state.prefs.search || '';
   $('sortSelect').value = state.prefs.sort || 'pinned';
   $('favOnly').checked = !!state.prefs.favOnly;
@@ -1050,10 +1129,6 @@ function init() {
   $('trendRange').value = String(state.prefs.trendRange || 30);
   $('trendMetric').value = state.prefs.trendMetric || 'stars';
   $('notifyThreshold').value = state.prefs.notifyThreshold || 100;
-  $('quickAdd').innerHTML = '快速加入：' + ['facebook/react','microsoft/vscode','pytorch/pytorch','openai/whisper']
-    .map(n=>`<button class="btn" data-act="track" data-repo="${n}">${n}</button>`).join('');
-  renderAll(); setupAutoSync();
-  if (!navigator.onLine) banner('warn','目前離線，顯示快取資料。');
 }
 
 // ===== 事件綁定 =====
@@ -1068,7 +1143,7 @@ $('themeBtn').addEventListener('click', () => {
   lsSet(LS.theme, dark ? 'dark' : 'light');
 });
 $('apiToggleBtn').addEventListener('click', () => {
-  state.prefs.apiEnabled = !state.prefs.apiEnabled;
+  state.prefs.apiEnabled = !state.prefs.apiEnabled; state.syncSeq++;
   if (!state.prefs.apiEnabled) {
     // BUG-14：關閉 API 後既有 live 標為快取，不變 mock
     state.repos = state.repos.map(r => r.isDemo ? r : markStale(r, 'API 已關閉'));
@@ -1111,23 +1186,27 @@ $('importJsonInput').addEventListener('change', async e => {
     const obj = JSON.parse(await file.text());
     const err = validateBackup(obj);
     if (err) { banner('error','匯入失敗：'+err); return; }
-    const mode = confirm('匯入備份：按「確定」合併（保留現有），按「取消」改為取代現有清單。');
-    if (mode) {
-      state.repos = mergeRepoLists(state.repos, obj.repos, []);
-      state.snapshots = dedupeSnapshots(state.snapshots.concat(obj.snapshots||[]));
-    } else {
-      if (!confirm('確定取代現有清單？此動作無法復原。')) return;
-      state.repos = obj.repos; state.snapshots = dedupeSnapshots(obj.snapshots||[]);
-    }
-    if (Array.isArray(obj.workspaces)) state.workspaces = obj.workspaces;
-    persistAll(); renderAll(); banner('ok','備份匯入完成。');
+    const mode=confirm('匯入備份：按確定合併，取消則可選擇取代。');
+    if(!mode && !confirm('確定取代現有清單與設定？請先備份。')) return;
+    // All structure checks happen before mutation.
+    const next={
+      repos:mode?mergeRepoLists(state.repos,obj.repos,[]):obj.repos,
+      snapshots:dedupeSnapshots(mode?state.snapshots.concat(obj.snapshots||[]):obj.snapshots||[]),
+      workspaces:mode?[...new Map([...state.workspaces,...(obj.workspaces||[])].map(w=>[w.id,w])).values()]:(obj.workspaces||[]),
+      notifications:mode?[...new Map([...state.notifications,...(obj.notifications||[])].map(n=>[n.dedupeKey,n])).values()]:(obj.notifications||[]),
+      prefs:mode?Object.assign({},state.prefs,obj.prefs||{}):Object.assign({},DEFAULT_PREFS,obj.prefs||{})
+    };
+    const mergedErr=validateBackup({schemaVersion:2,...next}); if(mergedErr){banner('error','合併資料有衝突：'+mergedErr+'；請先備份，再選擇取代或手動排除衝突。');return;}
+    next.notifications.sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)); next.notifications=next.notifications.slice(0,200);
+    state.syncSeq++; Object.assign(state,next); state.compareSet.clear(); state.storageBlocked=false;
+    const saved=persistAll(); applyPrefControls(); renderAll(); setupAutoSync(); banner(saved?'ok':'warn',saved?'備份匯入完成。':'備份已載入記憶體，但本機儲存失敗。');
   } catch(err) { banner('error','匯入失敗：檔案不是有效 JSON。'); }
   e.target.value = '';
 });
 $('workspaceForm').addEventListener('submit', e => {
   e.preventDefault();
   const name = $('workspaceName').value.trim(); if (!name) return;
-  state.workspaces.push({ id:'ws'+Date.now(), name });
+  state.workspaces.push({ id:'ws'+Date.now()+'-'+Math.random().toString(36).slice(2,8), name });
   $('workspaceName').value=''; persistAll(); renderAll();
 });
 $('markAllReadBtn').addEventListener('click', () => {
@@ -1199,3 +1278,4 @@ init();
 </script>
 </body>
 </html>
+

@@ -69,9 +69,34 @@ eq('health full', L.healthScore({activity:100,issue:100,pr:100,release:100,growt
 eq('health low coverage', L.healthScore({docs:100}).score, null);
 eq('health reweight', L.healthScore({activity:80,release:60,docs:70}).coverage, 50);
 // F05 備份驗證
-eq('backup ok', L.validateBackup({schemaVersion:1,repos:[{fullName:'a/b'}]}), null);
-eq('backup bad version', typeof L.validateBackup({schemaVersion:2,repos:[]}), 'string');
+const mkRepo = (name='a/b') => ({id:42,fullName:name,description:null,language:null,license:null,htmlUrl:'https://github.com/'+name,pushedAt:null,createdAt:null,lastAttemptAt:null,lastSuccessfulSyncAt:null,pinned:false,favorite:false,archived:false,isDemo:false,tags:[],workspaceIds:[],stars:L.metric(null),forks:L.metric(null),openIssues:L.metric(null),openPRs:L.metric(null),latestRelease:L.metric(null),recentActivity:L.metric(null)});
+eq('backup ok', L.validateBackup({schemaVersion:1,repos:[mkRepo()]}), null);
+eq('backup bad version', typeof L.validateBackup({schemaVersion:99,repos:[]}), 'string');
 eq('backup bad repo', typeof L.validateBackup({schemaVersion:1,repos:[{fullName:'!!'}]}), 'string');
+// V1.1 regressions: new acceptance criteria; existing fixture with missing metrics is rejected.
+eq('old baseline no false daily growth',L.baselineSnapshot([{capturedAt:'2026-10-01T00:00:00Z',stars:100}],1,now),null);
+eq('baseline tolerance 12h',L.baselineSnapshot([{capturedAt:'2026-12-13T10:00:00Z',stars:100}],1,now),null);
+eq('invalid date rejected',L.dedupeSnapshots([{repositoryId:'a/b',capturedAt:'bad',source:'live',stars:99}]),[]);
+eq('negative count rejected',L.dedupeSnapshots([{repositoryId:'a/b',capturedAt:'2026-12-14T00:00:00Z',source:'live',stars:-99}]),[]);
+eq('legacy unknown provenance masked',L.dedupeSnapshots([{repositoryId:'a/b',capturedAt:'2026-12-14T00:00:00Z',source:'live',stars:10,openIssues:9}])[0].openIssues,null);
+const r=mkRepo();r.stars=L.metric(200,'live','ok','2026-12-15T00:00:00Z');r.forks=L.metric(20,'live','ok','2026-12-15T00:00:00Z');r.openIssues=L.metric(7,'cache','stale','2026-12-14T00:00:00Z');
+const fresh=L.freshSnapshot(r,'2026-12-15T00:00:00Z');
+eq('partial snapshot no cache pollution',fresh.openIssues,null);
+eq('partial snapshot source',fresh.fieldSources.openIssues,'unknown');
+eq('partial status',L.syncCompleteness(r),false);
+eq('invalid backup missing metrics',typeof L.validateBackup({schemaVersion:1,repos:[{fullName:'a/b'}]}),'string');
+eq('backup invalid snapshots',typeof L.validateBackup({schemaVersion:2,repos:[mkRepo()],snapshots:[{repositoryId:'a/b',capturedAt:'bad',source:'live'}]}),'string');
+eq('backup duplicate names',typeof L.validateBackup({schemaVersion:2,repos:[mkRepo(),mkRepo('A/B')]}),'string');
+eq('backup verify prefs',typeof L.validateBackup({schemaVersion:2,repos:[mkRepo()],prefs:{autoSyncMin:-1}}),'string');
+eq('backup invalid notification',typeof L.validateBackup({schemaVersion:2,repos:[],notifications:[{}]}),'string');
+eq('rate secondary 403 retry',L.rateLimitWait(403,10,'120',null,'',now),120000);
+eq('rate secondary body',L.rateLimitWait(403,10,null,null,'secondary rate limit',now),60000);
+eq('rate permission 403',L.rateLimitWait(403,10,null,null,'Forbidden',now),null);
+eq('rate primary honor reset',L.rateLimitWait(403,0,null,now+7200000,'',now),7200000);
+eq('rename migration',L.migrateSnapshots([{repositoryId:'A/B',capturedAt:'2026-12-14T00:00:00Z',source:'live',stars:10}],'a/b','C/D')[0].repositoryId,'C/D');
+eq('case insensitive lookup',L.snapshotsFor([{repositoryId:'A/B'}],{fullName:'a/b'}).length,1);
+
 fs.unlinkSync(tmp);
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
+
